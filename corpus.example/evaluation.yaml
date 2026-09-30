@@ -1,0 +1,6 @@
+# Evaluation config — judge(채점기) 구성. recipe 와 **따로** 선언하고 따로 해시한다(rag/evaluation/config.py).
+# 코퍼스마다 corpus/evaluation.yaml 로 복사해서 쓴다. judge_run --eval-config corpus/evaluation.yaml
+judge_model: databricks-claude-sonnet-5
+judge_max_tokens: 2048          # C-16: 추론형 judge 는 250 이면 판정 JSON 이 잘린다
+scorer: legacy                  # legacy | rule_numeric — 교체는 결단(HANDOFF "막힌 것")
+# judge_prompt_digest: sha256:… # 선언하면 judge_run 이 자기 프롬프트와 대조한다

@@ -1,0 +1,53 @@
+# 이 코퍼스에서 **근거가 충분히 강한가**. framework(`rag/`) 는 이 숫자들을 모른다.
+#
+# 왜 범용이 아닌가 — 계약서 코퍼스에서는 `"갑"` · `"해지"` 같은 짧은 정의어·조항명이
+# 유효한 근거다. `min_chars: 12` 를 계약이 알면 그 코퍼스에서 전부 경고가 뜬다.
+#
+# `[실측]` 근거는 log/2026-09-14-rag-kit-v5.md
+corpus: econ-outlook
+
+span:
+  # 짧은 span 은 우연 일치로 PASS 가 난다 — 못 찾았는데 찾았다고 채점된다.
+  # `[실측]` 현 60문항의 span 길이는 p50 19자 · min 5자. 12자 미만이 5건
+  min_chars: 12
+
+  # 같은 문자열이 코퍼스에 여러 번 나오면 "그 자리를 찾았다" 를 보증하지 못한다.
+  # ⚠️ **미구현** — 전 판본 색인이 있어야 셀 수 있고, 그 색인이 지금 2026-08 하나뿐이다.
+  # 구현 전까지 이 항목은 검사되지 않는다. "검사했는데 통과" 가 아니라 "안 쟀다"
+  require_unique_within_corpus: false
+  unique_check_status: not_implemented
+
+anchor:
+  # anchor 의 label 이 가리키는 행이 문서 안에서 유일한가.
+  # `[실측]` 현 56개 anchor 전부 `row_unique: true` 다 — 위반이 없어서 이 게이트는
+  # 지금 아무것도 안 거른다. 그래도 켜 둔다: 새 문항이 들어올 때 걸리라고 있는 것이다
+  require_row_unique: true
+
+# ── approved 로 올릴 때 확인하는 것 ──────────────────────────────────────────
+# 이 체크리스트가 없어서 `verified_by` 가 비어 있었다. 관례로 채우면 또 빈다.
+approval:
+  require_against_original: true
+  require_verified_by: true
+
+  checklist:
+    - "원본 PDF 를 열어 `gold_evidence` 의 page 에서 값을 눈으로 확인했다"
+    - "`edition` 이 그 값이 실린 판본과 맞다 — 다른 호의 같은 지표와 헷갈리지 않았다"
+    - "`modality` 가 실제 그 값이 있는 자리와 맞다 (본문인데 table 로 적지 않았다)"
+    - "`judge_criteria` 의 오답 후보가 실제로 문서 안에 존재하는 값이다"
+    - "`expected_answer` 가 `gold_evidence` 만으로 도출된다 — 외부 지식이 안 들어갔다"
+    - "`verified_by` 에 대조한 사람을 적었다. 소급 기입이면 `note` 에 그렇게 적었다"
+
+# ── 예외 ────────────────────────────────────────────────────────────────────
+# 정책을 어기려면 **근거를 적는다.** 근거 없는 예외는 정책이 없는 것과 같다.
+overrides: []
+# 예:
+#   - case_id: V41
+#     evidence_id: EV-01
+#     allow_short_span: true
+#     reason: "표의 고유 행 레이블이라 짧아도 유일하다"
+
+# ── 이 정책으로 검사하지 않는 것 ─────────────────────────────────────────────
+not_checked:
+  - "span 의 코퍼스 내 유일성 — 전 판본 색인 선결 (위 unique_check_status)"
+  - "anchor values 의 표기 정규화 — 원문 표기를 그대로 둔다는 것이 계약이다(`1,700` 의 쉼표)"
+  - "`expected_answer` 의 정확성 — 사람이 체크리스트로 본다. 기계가 못 잰다"

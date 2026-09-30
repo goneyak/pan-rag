@@ -1,0 +1,207 @@
+<title>pan-rag 파이프라인 지도</title>
+<style>
+  :root{
+    --bg:#fbfaf8; --panel:#fff; --ink:#1a1a1a; --mute:#6b6a67; --line:#e3e0da;
+    --accent:#8a5a2b; --ok:#2f7d4f; --warn:#b3761b; --bad:#b03434;
+    --local:#3a6ea5; --chip:#f2efe9;
+  }
+  @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){
+    --bg:#16161a; --panel:#1e1e23; --ink:#eceae6; --mute:#9c9a95; --line:#32323a;
+    --accent:#d0a070; --ok:#6fc08d; --warn:#e0a850; --bad:#e07a7a;
+    --local:#7fb0e0; --chip:#26262c;
+  }}
+  :root[data-theme="dark"]{
+    --bg:#16161a; --panel:#1e1e23; --ink:#eceae6; --mute:#9c9a95; --line:#32323a;
+    --accent:#d0a070; --ok:#6fc08d; --warn:#e0a850; --bad:#e07a7a;
+    --local:#7fb0e0; --chip:#26262c;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg); color:var(--ink); margin:0;
+    font:15px/1.7 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard",sans-serif;}
+  .wrap{max-width:900px; margin:0 auto; padding:48px 24px 80px}
+  h1{font-size:26px; margin:0 0 6px; letter-spacing:-.02em}
+  .sub{color:var(--mute); margin:0 0 4px}
+  .meta{color:var(--mute); font-size:13px; margin:0 0 40px}
+  h2{font-size:18px; margin:48px 0 14px; padding-bottom:8px; border-bottom:1px solid var(--line)}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.88em;
+    background:var(--chip); padding:1px 5px; border-radius:4px}
+
+  /* ── 단계 흐름 ── */
+  .flow{display:flex; flex-direction:column; gap:0}
+  .step{display:grid; grid-template-columns:52px 1fr; gap:16px; align-items:start}
+  .rail{display:flex; flex-direction:column; align-items:center; align-self:stretch}
+  .num{width:30px;height:30px;border-radius:50%; display:grid;place-items:center;
+    font-size:13px; font-weight:600; border:1.5px solid var(--line); background:var(--panel); flex:none}
+  .num.out{border-color:var(--warn); color:var(--warn)}
+  .num.loc{border-color:var(--local); color:var(--local)}
+  .num.det{border-color:var(--line); color:var(--mute)}
+  .bar{width:1.5px; background:var(--line); flex:1; min-height:18px}
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    padding:14px 16px; margin-bottom:12px}
+  .card h3{margin:0 0 4px; font-size:15px; font-weight:650}
+  .card p{margin:6px 0 0; color:var(--mute); font-size:13.5px}
+  .tags{display:flex; flex-wrap:wrap; gap:6px; margin-top:9px}
+  .t{font-size:11.5px; padding:2px 8px; border-radius:20px; background:var(--chip); color:var(--mute);
+    border:1px solid var(--line); white-space:nowrap}
+  .t.model{color:var(--accent); border-color:var(--accent)}
+  .t.out{color:var(--warn); border-color:var(--warn)}
+  .t.loc{color:var(--local); border-color:var(--local)}
+  .t.det{color:var(--mute)}
+  .note{margin-top:9px; font-size:13px; padding:9px 11px; border-radius:7px;
+    background:var(--chip); border-left:3px solid var(--warn)}
+  .note.bad{border-left-color:var(--bad)}
+  .note.ok{border-left-color:var(--ok)}
+  .note b{font-weight:650}
+
+  table{border-collapse:collapse; width:100%; font-size:13.5px; margin-top:10px}
+  th,td{text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top}
+  th{color:var(--mute); font-weight:600; font-size:12.5px}
+  .scroll{overflow-x:auto}
+  ul{padding-left:20px; margin:10px 0} li{margin:5px 0}
+  .legend{display:flex; gap:16px; flex-wrap:wrap; font-size:12.5px; color:var(--mute); margin:14px 0 28px}
+  .legend span{display:inline-flex; align-items:center; gap:6px}
+  .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+</style>
+
+<div class="wrap">
+  <h1>pan-rag 파이프라인 지도</h1>
+  <p class="sub">슬라이드 5장이 답변 한 줄이 되기까지 — 어떤 단계를, 어떤 모델로, 무엇이 밖으로 나가며 거쳤나</p>
+  <p class="meta">2026-09-21 · R3 레인(정정 파싱본) 실측 기준 · 로그 <code>log/2026-09-21-pan-rag-v7.md</code></p>
+
+  <div class="legend">
+    <span><i class="dot" style="background:var(--warn)"></i> 외부로 나간다</span>
+    <span><i class="dot" style="background:var(--local)"></i> 로컬에서만 돈다</span>
+    <span><i class="dot" style="background:var(--mute)"></i> 모델 없음 · 결정적</span>
+  </div>
+
+  <div class="flow">
+
+    <div class="step"><div class="rail"><div class="num out">1</div><div class="bar"></div></div>
+      <div class="card">
+        <h3>파싱 — 이미지에서 글자와 표를 꺼낸다</h3>
+        <p>슬라이드 5장(JPG · 960×540 · 96 DPI)을 element 단위 구조로 바꾼다.</p>
+        <div class="tags"><span class="t model">databricks/ai_parse_document</span><span class="t out">이미지가 외부로</span><span class="t">5 pages</span></div>
+        <div class="note bad"><b>파서가 "성공" 이라고 보고한 것을 사실로 읽지 않는다.</b>
+          <code>status: ok</code> · <code>failed_pages: []</code> 였는데 실제로는 74건이 틀려 있었다.
+          숫자는 맞고 <b>라벨이 틀린 표</b>는 어떤 자동 검증도 통과한다. 그래서 ②가 있다.</div>
+      </div></div>
+
+    <div class="step"><div class="rail"><div class="num out">2</div><div class="bar"></div></div>
+      <div class="card">
+        <h3>사람 정정 — 원본 이미지와 대조한다</h3>
+        <p>정정본을 <b>별도 레인</b>(<code>m2026-07-r2</code>)으로 만들고 원본 파싱본은 증거로 보존한다.
+           오늘 답변은 전부 이 정정본에서 나왔다.</p>
+        <div class="tags"><span class="t model">human-verified/opus-read</span><span class="t out">이미지가 외부로</span><span class="t">74건 정정</span></div>
+        <div class="note"><b>검산되는 것만 고쳤다.</b> 계에서 역산되는 2건과 소수점 소실 1행.
+          검산 안 되는 불일치를 고치는 것은 <b>내 추측을 파서 추측으로 바꾸는 것</b>이라 그대로 뒀다.
+          <br>▲ 정정본의 <code>parser_config</code> 가 원본 것을 통째로 상속한다 — <b>출처 추적이 절반만 된다.</b></div>
+      </div></div>
+
+    <div class="step"><div class="rail"><div class="num det">3</div><div class="bar"></div></div>
+      <div class="card">
+        <h3>청킹 — 검색 단위로 자른다</h3>
+        <p>표는 통째로 한 조각(<code>block</code>). 결과 <b>28조각</b>.</p>
+        <div class="tags"><span class="t det">모델 없음</span><span class="t">block</span><span class="t">28 chunks</span></div>
+        <div class="note bad"><b>여기서 1조각이 버려졌다.</b> <code>chars&gt;2048</code> — 코퍼스에서 가장 큰 표가
+          한도를 넘어 <code>excluded.jsonl</code> 로 빠졌다. 그래서 그 표를 묻는 문항은
+          <b>검색 실패가 아니라 원리적으로 못 맞춘다.</b> 미해결.</div>
+      </div></div>
+
+    <div class="step"><div class="rail"><div class="num loc">4</div><div class="bar"></div></div>
+      <div class="card">
+        <h3>임베딩 — 조각을 숫자 벡터로 바꾼다</h3>
+        <p>질문과 조각을 같은 공간에 놓아야 "비슷함" 을 계산할 수 있다.</p>
+        <div class="tags"><span class="t model">bge-m3</span><span class="t loc">로컬 Ollama</span><span class="t">1024차원 · F16 · 정규화</span></div>
+        <div class="note ok"><b>이 단계가 로컬인 것이 중요하다.</b> 외부 API 였다면 색인을 만드는 시점에
+          <b>문서 전량이 이미 나갔을</b> 것이다. 반출 관문이 "안 본 것" 으로 적어둔
+          <i>임베딩 단계 반출</i> 은 지금 해당 없음이다.</div>
+      </div></div>
+
+    <div class="step"><div class="rail"><div class="num det">5</div><div class="bar"></div></div>
+      <div class="card">
+        <h3>검색 — 질문에 가까운 조각 5개를 고른다</h3>
+        <p>코사인 유사도로 정렬(<code>dense_exact</code>). 같은 입력에 늘 같은 출력이 나온다.</p>
+        <div class="tags"><span class="t det">모델 없음 · 결정적</span><span class="t">top-k 5</span><span class="t">리랭커 off</span><span class="t">필터 off</span></div>
+        <div class="note"><b>리랭커를 의도적으로 껐다.</b> 직전 검색 평가가 같은 축으로 돌아간 기록이라,
+          여기서 축을 바꾸면 답이 틀렸을 때 <b>"검색이 달라져서인가, 생성이 못해서인가" 를 못 가른다.</b>
+          <br>▲ 리랭커는 <b>쓸 수 있는데 아직 한 번도 안 태웠다</b> — 열려 있는 레버다.</div>
+      </div></div>
+
+    <div class="step"><div class="rail"><div class="num out">6</div><div class="bar"></div></div>
+      <div class="card">
+        <h3>반출 관문 — 나가기 전에 멈춰 세운다</h3>
+        <p>생성 호출 <b>앞</b>에 무조건 선다. 코퍼스의 거버넌스 선언을 읽고 판정한다.
+           <b>선언이 없으면 차단</b>이다 — 다른 관문(기본 경고)과 기본값이 반대다.</p>
+        <div class="tags"><span class="t det">모델 없음</span><span class="t">verdict: WARN</span><span class="t">12/12 통과</span></div>
+        <div class="note ok"><b>실환경 런에서 처음 검증됐다.</b> 허용 근거(누가·언제·왜)를 꺼내 싣고 통과시킨다.</div>
+        <div class="note bad"><b>그런데 그 기록이 결과 파일에 안 남는다.</b>
+          <code>answer_run</code> 이 답변만 쓰고 trace 의 span 을 버린다.
+          검문소는 섰는데 <b>방문 기록부를 안 쓰는 셈</b>이다.
+          <br>🔴 <b>⑨ judge 경로는 이 관문을 아예 안 탄다</b> — 자체 HTTP 호출이다.</div>
+      </div></div>
+
+    <div class="step"><div class="rail"><div class="num out">7</div><div class="bar"></div></div>
+      <div class="card">
+        <h3>생성 — 근거 5개를 받아 답을 쓴다</h3>
+        <p>근거를 찾지는 않는다. <b>찾아온 것으로 답만 만든다.</b></p>
+        <div class="tags"><span class="t model">databricks-llama-4-maverick</span><span class="t out">근거 본문이 외부로</span><span class="t">프롬프트 v3</span><span class="t">상한 12,000자</span></div>
+        <div class="note ok"><b>12/12 생성 · error 0.</b> 근거를 버리거나 자른 건도 0건.</div>
+      </div></div>
+
+    <div class="step"><div class="rail"><div class="num det">8</div><div class="bar"></div></div>
+      <div class="card">
+        <h3>규칙 채점 — 숫자를 대조한다</h3>
+        <p>정답의 숫자가 답변에 있나. 문자열 대조라 결정적이고 공짜다.</p>
+        <div class="tags"><span class="t det">모델 없음 · 결정적</span><span class="t">9/11 · 미판정 1</span></div>
+        <div class="note bad"><b>두 군데서 틀렸다.</b>
+          ① 서술형은 <b>애초에 못 잰다</b>(숫자가 없다) → ⑨가 필요한 이유.
+          ② <code>answerable</code> 이라는 칸을 <b>작성자와 시스템이 다른 뜻으로</b> 쓰고 있어,
+          정당한 기권을 "과잉기권" 으로 셌다. <b>값을 고치지 않고 어긋남을 적었다</b> — 결단이 필요한 자리다.
+          <br>▲ "함정값 포함" 4건도 대부분 거짓 양성이다(맨숫자를 본문 아무 데서나 찾는다).</div>
+      </div></div>
+
+    <div class="step"><div class="rail"><div class="num out">9</div></div>
+      <div class="card">
+        <h3>LLM 채점 — judge 를 먼저 재고 그다음 judge 로 잰다</h3>
+        <p>규칙 채점이 만든 결정적 라벨에 judge 를 대조해 <b>일치율을 먼저</b> 낸다.
+           안 재고 쓰면 그 점수를 못 믿는다.</p>
+        <div class="tags"><span class="t model">databricks-claude-sonnet-5</span><span class="t out">정답·답변이 외부로</span><span class="t">11건 중 10 일치</span></div>
+        <div class="note ok"><b>생성기와 다른 모델을 쓴다.</b> 자기 답을 자기가 채점하면 점수가 부풀려진다.</div>
+        <div class="note"><b>일치율 91% 를 그대로 쓰지 않는다.</b> 규칙을 정답으로 놓고 잰 값인데,
+          <b>유일한 불일치에서 틀린 쪽이 그 규칙이었다.</b> 실질 일치는 11/11 이다.</div>
+      </div></div>
+
+  </div>
+
+  <h2>모델이 실제로 쓰인 자리는 다섯</h2>
+  <div class="scroll"><table>
+    <tr><th>단계</th><th>모델</th><th>어디서</th><th>나가나</th></tr>
+    <tr><td>① 파싱</td><td><code>databricks/ai_parse_document</code></td><td>Databricks</td><td>✅ 이미지</td></tr>
+    <tr><td>② 정정</td><td>사람 + Opus (원본 대조)</td><td>—</td><td>✅ 이미지 5장</td></tr>
+    <tr><td>④ 임베딩</td><td><code>bge-m3</code> · 1024차원</td><td><b>로컬 Ollama</b></td><td>❌ 안 나간다</td></tr>
+    <tr><td>⑦ 생성</td><td><code>databricks-llama-4-maverick</code></td><td>Databricks</td><td>✅ 근거 본문</td></tr>
+    <tr><td>⑨ 채점</td><td><code>databricks-claude-sonnet-5</code></td><td>Databricks</td><td>✅ 정답·답변</td></tr>
+  </table></div>
+  <p style="color:var(--mute); font-size:13.5px; margin-top:12px">
+    ③ 청킹 · ⑤ 검색 · ⑥ 관문 · ⑧ 규칙채점에는 <b>모델이 없다.</b>
+    벡터 계산과 문자열 대조라 같은 입력에 늘 같은 출력이 나온다 — 그래서 이 넷은 회귀의 기준이 된다.</p>
+
+  <h2>이 파이프라인이 오늘 증명한 것</h2>
+  <ul>
+    <li><b>검색과 생성을 갈라 재는 것이 값을 냈다.</b> 유일한 오답은 <b>검색이 정답 조각을 1위로 올린</b> 문항이었다.
+      표를 눈앞에 놓고 옆 줄을 읽은 것이다 — 검색 점수만 봤다면 <b>통과로 집계됐을 실패</b>다.</li>
+    <li><b>채점기도 틀린다.</b> 규칙 채점의 오판을 judge 가 잡았고, judge 의 정확도는 규칙으로 쟀다.
+      <b>어느 한 쪽도 혼자서는 기준이 못 된다.</b></li>
+    <li><b>막고 있던 것은 라이브러리가 아니라 계약 위반이었다.</b> 골든셋 경로와 상태 필터가
+      앞 코퍼스 기준으로 박힌 러너가 <b>세 곳</b>에서 나왔다.</li>
+  </ul>
+
+  <h2>아직 아닌 것</h2>
+  <ul>
+    <li>골든셋 12문항이 <b>전부 초안</b>이다. <b>어떤 수치도 결론으로 쓰지 않는다</b> — 검출력이 없다.</li>
+    <li>③에서 빠진 <b>큰 표</b>가 그대로다. 고객사 문서에 큰 표는 늘 있다.</li>
+    <li>⑥ 관문의 <b>기록이 안 남고</b>, ⑨는 관문을 <b>안 탄다</b>.</li>
+    <li>⑤ 리랭커를 태운 비교를 <b>한 번도 안 했다</b>.</li>
+    <li>원본 파싱본(R2) 레인으로는 생성을 안 돌렸다 — <b>두 레인 비교가 없다</b>.</li>
+  </ul>
+</div>

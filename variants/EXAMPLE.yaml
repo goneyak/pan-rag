@@ -1,0 +1,128 @@
+# ⚠️ 이것은 **계약 예시**다. 선언된 실험이 아니다.
+#
+# 실험 하나를 시작할 때는 이 파일을 복사해 `EXP-0NN.yaml` 로 만들고,
+# question · hypothesis · baseline 을 **사용자가 Brief 게이트에서 정한 값**으로 채운다
+# (CLAUDE.md 게이트 1 — 승인 전에 런에 들어가지 않는다).
+# 여기 적힌 question/hypothesis 는 스키마가 빈 값을 막기 때문에 넣은 자리표시다.
+#
+# 실행 결과는 이 파일에 되쓰지 않는다 — 그건 RunManifest 다.
+# CLAUDE.md 실험규칙 1: 한 번에 한 레버만. 다음 Spec 과의 diff 가 한 곳이어야 한다.
+
+experiment_id: EXP-000-EXAMPLE
+created: 2026-09-13
+question: "(예시 — 실제 실험 질문은 Brief 게이트에서 사용자가 정한다)"
+hypothesis: "(예시 — 실제 가설은 Brief 게이트에서 사용자가 정한다)"
+baseline: ragflow-econ-naive        # 무엇과 비교하나. D-009 되돌릴 조건이 이 비교를 요구한다
+
+corpus:
+  dataset_id: corpus_v1
+  documents: [econ-2025-08, econ-2025-11, econ-2026-02, econ-2026-05, econ-2026-08]
+  content_hashes_verified: true
+
+seed: 42
+
+# ── 파서: 스칼라가 아니다. 레인별 체인 + 선택 정책 ──────────────────────
+parsers:
+  lanes:
+    prose:
+      chain: [databricks, pypdf]   # 1차 실패 → 2차 → 명시적 실패 (D-016)
+      on_all_failed: raise
+    table:
+      chain: [databricks]          # 표 HTML · figure 수치를 한 번에 준다 (D-016)
+      on_all_failed: skip_lane
+    figure:
+      chain: [databricks]          # 레인이 셋이다 — 청킹 단위가 다르다
+      on_all_failed: skip_lane
+  selection:
+    by_element_type:
+      paragraph: [databricks, pypdf]
+      heading:   [databricks, pypdf]
+      table:     [databricks]
+      figure:    [databricks]
+    layout_source: databricks      # bbox — 200DPI 픽셀 (figure-readout F-02)
+    on_conflict: first_wins
+
+# ── 정규화: 독립 실험 변수 ──────────────────────────────────────────────
+normalizer:
+  rules:
+    - dedup_repeated_glyphs        # C-03 "경 제 전 망경 제 전 망경 제 전 망"
+    - strip_intra_char_space       # C-03 자간 삽입
+    - join_hyphen_linebreak
+    - drop_header_footer           # G-03 검색에 무의미한 청크
+  keep_before_text: true
+
+# ── 청킹: 레인별. 축이 다르다 (PLAN §4②) ───────────────────────────────
+chunker:
+  prose:
+    id: flow                       # 구조 패턴으로 이름 붙인다 (D-017)
+    section_source: pdf_outline    # C-02 북마크. 매칭률 75% — fallback 이 필요하다
+    topology: flat                 # 축 ⑦ (D-019). parent_child 는 아직 구현 안 됨
+    params: {target_tokens: 512, min_tokens: 32, max_tokens: 1024, no_atom_split: true,
+             chars_per_token: 1.79}
+    # chars_per_token — **코퍼스·런타임 측정값이지 상수가 아니다** (D-021 ⑤).
+    # 2026-09-14 · bge-m3 · 실물 212청크: min 1.41 · 중앙 1.79 · max 2.98.
+    # ▲ 텍스트 성격에 따라 2배 흔들린다 → **안전 판정에는 못 쓴다.** 게이트가 따로 본다
+  table:
+    id: block                      # 실측: 표 최대 2,948자 — 쪼갤 필요가 없다
+    section_source: pdf_outline
+    topology: flat
+    params: {max_chars: 3000, attach_context: true, context_max_gap: 120}
+  figure:
+    id: block
+    section_source: pdf_outline
+    topology: flat
+    params: {attach_context: true, context_max_gap: 120}   # 캡션이 유일한 의미 단서다 (F-03)
+
+# ── 정제: 청킹 뒤에 오는 단계. 순서가 의미를 갖는다 (D-020) ──────────────
+# 비워 두면 정제 없음 — 지금까지의 동작 그대로다.
+# ▲ overlap 이 이 코퍼스에서 효과가 있는지 **안 쟀다.** 검색이 붙어야 잰다
+# **지원 recipe** — 순서가 결과를 바꾼다:
+#   []                         정제 없음
+#   [overlap]
+#   [adjacent_merge]
+#   [adjacent_merge, overlap]
+# 🔴 [overlap, adjacent_merge] 는 **금지** — overlap 이 붙인 꼬리를 merge 가 또 붙여
+#    내용이 중복된다(실증 2026-09-14). dry-run 이 막는다
+refiner: []
+#   - id: adjacent_merge
+#     params: {min_tokens: 32}
+#   - id: overlap
+#     params: {overlap_tokens: 64, lanes: [prose], cross_section: false}
+
+# ── 임베딩: 느슨하게 선언. 해결된 값은 Manifest 가 기록한다 (D-006) ─────
+embedding:
+  model: bge-m3
+  provider: ollama
+  # ── 한도 (D-021) ─────────────────────────────────────────────────────
+  # 🔴 `/api/tags` 는 context_length 8192 라고 하는데 **실제로는 2048 에서 잘린다.**
+  # `num_ctx: 8192` 를 줘도 마찬가지였다. 여기 적는 건 **선언값(참고)** 이고,
+  # 게이트가 쓰는 값은 dry-run 이 매번 실측해 Manifest 에 남긴다
+  max_input_tokens: 2048
+  allow_truncation: false     # 🔴 넘으면 자르지 말고 **FAIL**. 잘린 청크는 조용히 틀린다
+  endpoint: "http://127.0.0.1:11434"
+  batch_size: 16
+  # ── 무엇을 벡터로 만드나 (D-023) ─────────────────────────────────────
+  input_source: content       # 보강본. content_raw 로 바꾸면 **전량 재임베딩**이다
+  document_prefix: ""         # 🔴 빈 값을 **명시한다** — bge-m3 는 안 붙이는 게 정책이다
+  query_prefix: ""            # 실측: "query: " 를 붙이면 cosine 0.79 로 벡터가 달라진다
+
+index:
+  id: econ_v1_bgem3
+  dense:  {store: exact, metric: cosine}
+  # 224청크에서는 **exact brute-force 가 맞다** — ANN 을 지금 넣으면
+  # "검색 알고리즘 오차" 라는 새 변수만 는다. 벡터가 이미 L2 정규화돼 있어 cosine ≡ dot
+  sparse: {store: bm25, tokenizer: "(미확정)"}   # 한국어 토크나이저 미정
+  filterable: [edition, doc_type, element_type, lane, section_root]
+
+retriever:
+  mode: hybrid
+  dense_k: 20
+  sparse_k: 20
+  fusion: {method: rrf, k: 60, dense_weight: 0.7, sparse_weight: 0.3}
+  final_k: 10
+  version_policy: prefer_explicit_then_latest   # G-13~G-15
+
+# ── 안 도는 구간. 명시한다 ──────────────────────────────────────────────
+reranker:  {id: none}
+generator: {id: none}          # LLM 을 한 번도 안 불렀다 — 미검증 구간
+evaluation: {}                 # 평가셋 없음 (PLAN §7)

@@ -1,0 +1,28 @@
+# pan-rag — 설치·실행 계약 (2026-09-29). 전엔 `run.sh` 46개 명령이 각자 `uv run --python 3.12 --no-project --with …` 로
+# 의존성을 그때그때 받았다 — pyproject·lock 이 없어 재현이 안 되고, 3.12 가 없는 환경에서는 Python 다운로드부터 시도했다.
+#
+# 🔴 정본은 이 파일 + `uv.lock` 이다. `run.sh` 는 `uv run --extra <묶음>` 으로 이 묶음을 가리킬 뿐이다.
+# 무거운 것(torch·FlagEmbedding·databricks-sdk)은 기본 `uv sync` 에 딸려오지 않는다 — 필요한 명령만 extra 를 켠다.
+[project]
+name = "pan-rag"
+version = "0.1.0rc0"
+description = "문서 유형이 바뀌어도 도는 범용 RAG kit — 계약의 구멍을 측정으로 찾는다"
+requires-python = ">=3.12"
+# 상한을 두지 않는다 — 3.13 에서 테스트가 돈 실측이 있다. 깨지는 의존성이 확인되면 그때 넣는다
+dependencies = [
+  "pydantic>=2",
+  "pyyaml",
+  "numpy",          # 검색 코어(dense_exact·mmr·벡터 캐시)가 쓴다 — 파서 선택이 아니다
+]
+
+[project.optional-dependencies]
+pdf = ["pypdf", "pypdfium2", "pillow"]                 # PDF 프로파일·북마크·쪽 렌더(검토 도구)
+html = ["beautifulsoup4", "lxml"]                       # HTML 파서
+databricks = ["databricks-sdk"]                         # 라이브 ai_parse_document 파서
+ml = ["torch", "FlagEmbedding"]                         # 리랭커 · learned sparse (수 GB)
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false      # 설치 가능한 패키지가 아니라 실행 트리다 — 러너는 `_boot.ROOT` 로 루트를 잡는다

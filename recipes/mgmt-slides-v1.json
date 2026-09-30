@@ -1,0 +1,217 @@
+{
+ "recipe_id": "mgmt-slides-v1",
+ "created": "2026-09-27",
+ "status": "adopted",
+ "title": "경영지표 슬라이드(이미지 PDF·텍스트 레이어 없음·표 중심) — Recipe #2",
+ "corpus": {
+  "domain": "경영지표 월간 보고 슬라이드 (사내 정기 발행)",
+  "lang": "ko",
+  "documents": 5,
+  "doc_kind": "이미지 5장 (jpeg) — 🔴 **텍스트 레이어 없음 · PDF 북마크 없음**",
+  "chunks_indexed": 100,
+  "corpus_version": "m2026-07-sample5",
+  "source_snapshot_id": "sha256:19fb802ab8a39d31913b3b64d23f224a8b43382edc87e852620808e0c38066f8",
+  "traits": [
+   "🔴 **판독(VLM)이 파싱을 대신한다** — 텍스트 레이어가 없어 PDF 텍스트 추출 경로를 안 탄다",
+   "표 중심 — element 90개 중 table 19 · figure 7 · prose 56 (basis=element)",
+   "판본 축(edition)이 **값 1개**라 축 필터·축별 배분이 지금은 무의미하다 (corpus-profile.facet_note)",
+   "큰 표가 임베딩 한도(2048자)를 넘어 **표 전체 청크가 배제된다** — 행 청크가 그 자리를 받는다",
+   "도표 7개는 `content_raw` 가 **차 있다** — 다른 코퍼스(설문 보고서)는 전부 비어 성격이 다르다"
+  ],
+  "source": "corpus/corpus-profile.json"
+ },
+ "config": {
+  "validate_request": true,
+  "check_injection": true,
+  "rewrite": false,
+  "filter_mode": "off",
+  "decompose": false,
+  "filter_config": "corpus/query_filters.yaml",
+  "soft_penalty": 50,
+  "per_value_k": 0,
+  "embed_model": "bge-m3",
+  "table_chunker": "both",
+  "repeat_header": "on",
+  "retriever": "dense",
+  "candidate_k": 100,
+  "rrf_k": 60,
+  "dedup_overfetch": 2,
+  "filter_overfetch": 20,
+  "lane_overfetch": 20,
+  "reranker": "none",
+  "lane_filter": "off",
+  "lane_filter_lanes": "figure",
+  "dedup": "off",
+  "mmr": false,
+  "mmr_lambda": 0.7,
+  "mmr_sim": "content",
+  "generator_model": "databricks-llama-4-maverick",
+  "top_k": 10,
+  "context_k": 5,
+  "max_context_chars": 12000
+ },
+ "chunking": {
+  "structure_threshold": 0.8,
+  "prose_target_tokens": 512,
+  "prose_min_tokens": 32,
+  "block_max_chars": 3000,
+  "record_min_cells": 2
+ },
+ "embedding": {
+  "document_prefix": "",
+  "query_prefix": "",
+  "normalization": "model_native",
+  "representations": [
+   "dense"
+  ]
+ },
+ "index": {
+  "metric": "cosine",
+  "max_chars": 2048
+ },
+ "generation": {
+  "generator": "databricks_chat",
+  "prompt": "builtin",
+  "prompt_digest": "sha256:30f0124132199b510b2f791d9727e0808efa8bacc4c6d8f692e9d3d26a8653ec",
+  "temperature": 0.0,
+  "max_tokens": 600
+ },
+ "index_run": "R4",
+ "label": "tbot+dense",
+ "golden": {
+  "version": "g2026-07-sample5.v3",
+  "cases": 12,
+  "status": "approved 12/12",
+  "promoted_by": "./run.sh golden-promote (P-055)",
+  "note": "사람이 원본 이미지 5장을 직접 대조 · 판정 25건 전건 ok (P-053)"
+ },
+ "metrics": {
+  "cases": 12,
+  "passed": 12,
+  "population": {
+   "cases": 12,
+   "not_in_index": 0,
+   "scorable": 12,
+   "note": "아래 비율 지표의 분모는 `cases` 다 — `not_in_index` 를 포함한다. 그건 **색인에 없는 것을 검색이 못 찾았다고 세는 것**이라 재현 가능한 모집단의 값은 `scorable` 에 따로 있다"
+  },
+  "scorable": {
+   "cases": 12,
+   "mrr": 0.8083,
+   "recall@1": 0.6667,
+   "recall@3": 0.875,
+   "recall@5": 0.9583,
+   "recall@10": 1.0,
+   "all@1": 8,
+   "all@3": 10,
+   "all@5": 11,
+   "all@10": 12
+  },
+  "hit@1": 8,
+  "hit@3": 11,
+  "hit@5": 12,
+  "hit@10": 12,
+  "mrr": 0.8083,
+  "recall@1": 0.6667,
+  "recall@3": 0.875,
+  "recall@5": 0.9583,
+  "recall@10": 1.0,
+  "all@1": 8,
+  "all@3": 10,
+  "all@5": 11,
+  "all@10": 12,
+  "failure": {}
+ },
+ "answer_metrics": null,
+ "evidence": [
+  "P-047 `both` 표 청커 채택 — `block` 이 원리적으로 회수 못 하던 큰 표의 행을 anchor 로 회수",
+  "P-048 행 표현 collapse 의 주범은 열 헤더가 아니라 **표 제목 반복** (D-050 정정)",
+  "P-049 artifact ↔ 재생성 청크 불일치를 fail-fast — 부분 색인(28/100)이 검색 실패로 위장했다",
+  "P-052 리랭커 기각 — MRR 0.8083 → 0.7736 · 표를 강등하고 문단을 올린다",
+  "P-053 골든셋 approved 승격 (원본 대조 25/25)",
+  "P-054 채점기 수치 경계에서 줄바꿈을 행 경계로 보존"
+ ],
+ "limits": [
+  {
+   "type": "insufficient_gold",
+   "modality": "figure",
+   "count": 0,
+   "detail": "도표가 근거인 문항이 0건 — 도표 검색을 고쳐도 개선을 잴 시험지가 없다 (C-10)"
+  },
+  {
+   "type": "unresolved_case",
+   "case_id": "Q14",
+   "levers_tried": 4,
+   "detail": "representation · repeat_header · 리랭커 · 질의 rewrite **전부 기각**. 넷 다 같은 모양 — Q14 에서 얻으면 Q06 에서 잃는다. 문항 자체는 사람이 확인해 결함 없음"
+  },
+  {
+   "type": "detection_floor",
+   "gold_cases": 12,
+   "basis": "case",
+   "detail": "dev 12 문항이라 1문항 차(±0.08 MRR)는 신호가 아니다. 그보다 작은 개선은 판정 불가"
+  },
+  {
+   "type": "single_facet_value",
+   "dimension": "edition",
+   "values": 1,
+   "detail": "판본이 1개라 축 필터·판본 가드가 이 코퍼스에서 **검증되지 않았다**"
+  },
+  {
+   "type": "unverified_layer",
+   "layer": "generation",
+   "basis": "run",
+   "detail": "🔴 채택은 **검색 지표만** 보고 했다. `answer`·`judge` 를 R4 로 안 돌렸다"
+  },
+  {
+   "type": "excluded_by_limit",
+   "count": 1,
+   "reason": "chars>2048",
+   "detail": "큰 표 전체 청크 1건은 `both` 에서도 배제된다 — **0 이 정상이 아니다**"
+  }
+ ],
+ "assumptions": [
+  {
+   "id": "A01",
+   "condition": "vlm_readable_pages",
+   "required": true,
+   "detail": "판독(VLM)이 쪽 이미지를 읽어 표를 HTML 로 낸다. 텍스트 레이어에 기대지 않는다"
+  },
+  {
+   "id": "A02",
+   "condition": "table_serialization_lossless",
+   "required": true,
+   "detail": "`./run.sh tables` 로 확인 — 셀·숫자 손실 0. 손실이 있으면 구조화 표(TableData)가 먼저다"
+  },
+  {
+   "id": "A03",
+   "condition": "parsing_qa_policy_declared",
+   "required": true,
+   "detail": "`corpus/parsing-qa.json` 이 있어야 §2 가 판정한다. 없으면 `QAPolicyError`"
+  },
+  {
+   "id": "A04",
+   "condition": "anchor_row_unique",
+   "required": true,
+   "detail": "앵커 값이 **한 행 안에** 있어야 행 단위 표현이 매칭된다. Q15 가 이걸 어겨 정정했다"
+  },
+  {
+   "id": "A05",
+   "condition": "snapshot_pinned",
+   "required": true,
+   "detail": "`./run.sh snapshot verify` — 코퍼스가 바뀌면 골든셋이 같아도 비교가 무효다"
+  }
+ ],
+ "baseline_ref": "runs/baseline.json",
+ "run_ref": "runs/runs.eval.R4.approved.jsonl",
+ "verify": [
+  "./run.sh regress runs/runs.eval.R4.approved.jsonl",
+  "./run.sh recipes --check",
+  "./run.sh eval --recipe mgmt-slides-v1 --golden corpus/golden/cases.migrated.jsonl --min-status approved --split dev"
+ ],
+ "transfer_notes": [
+  "🔴 **텍스트 레이어가 있는 코퍼스로 옮기면 §1·§2 가 다른 경로를 탄다** — 이 Recipe 의 판독 전제(A01)가 안 걸린다",
+  "표 비중이 낮으면 `both` 의 이득이 준다 — `both` 는 큰 표의 행을 살리는 것이 전부다 (P-047)",
+  "리랭커 기각은 **이 코퍼스 기준**이다 — 상위 5 완전성이 목표면 다시 본다 (P-052 되돌릴 조건)",
+  "판본이 여럿이면 축 필터·판본 가드를 **다시 재야 한다** — 여기선 값이 1개라 안 걸렸다",
+  "🔴 **`FIELD-NOTES` 의 수치를 옮기지 않는다. 옮기는 것은 절차뿐이다**"
+ ]
+}

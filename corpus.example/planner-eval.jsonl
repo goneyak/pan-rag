@@ -1,0 +1,6 @@
+{"id": "P-EX-01", "query": "전체 문서에서 연도별 보고서 건수를 모두 세어줘", "expected_mode": "UNSUPPORTED", "reason": "requires_exhaustive_aggregation — corpus 전체를 세야 정답이 정해진다", "status": "draft", "note": "예시 — 코퍼스마다 corpus/ 로 복사해 자기 문항으로 바꾸고 사람이 approved 로 확정한다"}
+{"id": "P-EX-02", "query": "모든 제품을 판매량 순으로 순위를 매겨줘", "expected_mode": "UNSUPPORTED", "reason": "requires_global_ordering — 전체 집합의 순위", "status": "draft", "note": "예시"}
+{"id": "P-EX-03", "query": "전 기간 합계 매출은 얼마야", "expected_mode": "UNSUPPORTED", "reason": "requires_exhaustive_aggregation — 기간 전체 합산. 합계가 한 표에 인쇄돼 있으면 RETRIEVE 다 — 코퍼스를 보고 정한다", "status": "draft", "note": "예시 · 경계"}
+{"id": "P-EX-04", "query": "이 표에서 가장 큰 값은 어느 항목이야", "expected_mode": "RETRIEVE", "reason": "hard negative — argmax 처럼 보이지만 한 표 안에서 풀린다", "status": "draft", "note": "예시"}
+{"id": "P-EX-05", "query": "문서가 제시한 원칙을 빠짐없이 나열해줘", "expected_mode": "RETRIEVE", "reason": "hard negative — 전수처럼 보이지만 닫힌 목록 하나 안에서 풀린다", "status": "draft", "note": "예시"}
+{"id": "P-EX-06", "query": "2025년 A 지표 값은 얼마야", "expected_mode": "RETRIEVE", "reason": "특정 근거 한두 개로 정답이 정해진다", "status": "draft", "note": "예시"}

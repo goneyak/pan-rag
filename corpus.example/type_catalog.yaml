@@ -1,0 +1,113 @@
+# 이 코퍼스의 **어휘**. framework(`rag/`) 는 이 말들의 뜻을 모른다.
+# 두 번째 코퍼스가 계약서면 이 파일만 새로 쓰고 코드는 그대로 둔다.
+#
+# `[실측]` 근거는 log/2026-09-14-rag-kit-v5.md
+corpus: econ-outlook
+description: 경제전망보고서 5판본 (2025-08 · 2025-11 · 2026-02 · 2026-05 · 2026-08)
+
+# ── 문항 유형 ────────────────────────────────────────────────────────────────
+# `expected_answerable` 은 **확신이 있을 때만** 적는다. 안 적으면 검사하지 않는다.
+# 억지로 채우면 catalog 가 실물을 틀렸다고 말하게 되고, 그때 고쳐지는 건 실물 쪽이다.
+types:
+  fact:
+    desc: 단일 수치·사실 회수
+    expected_answerable: true
+
+  table:
+    desc: 표에서 값을 읽어야 답이 나온다
+    expected_answerable: true
+
+  footnote:
+    desc: 각주에 조건·단서가 있다. 본문만 보면 틀린 답이 나온다
+    expected_answerable: true
+
+  chart_only:
+    desc: 값이 그림에만 있다. 본문·표에 같은 수치가 없다
+    expected_answerable: true
+
+  temporal_trend:
+    desc: 여러 시점의 값을 이어야 답이 나온다
+    expected_answerable: true
+
+  temporal_filter:
+    desc: 특정 시점(판본)의 값만 골라야 한다. 다른 호의 값을 섞으면 실패
+    expected_answerable: true
+
+  crossref_intra:
+    desc: 같은 판본 안에서 두 자리(요약표·본문 등)를 대조한다
+    expected_answerable: true
+
+  crossref_cross:
+    desc: 판본 여럿을 가로질러 대조한다
+    expected_answerable: true
+
+  crossref_chart:
+    desc: >
+      그림과 다른 자리를 대조한다.
+      🔴 **(미확정 2026-09-14)** 이 유형 안에 **서로 다른 둘**이 들어 있다 —
+      V29 는 본문↔그림, V30 은 **그림↔그림**(같은 페이지의 요인별·수요항목별 분해 둘)이다.
+      desc 를 넓히면 진단력이 떨어지고 쪼개면 유형당 표본이 1이 된다.
+      **표본 2건으로 유형 체계를 바꾸는 것은 과적합**이라 미정으로 둔다 —
+      heldout 20건을 열 때 함께 정한다.
+      V26 이 2026-09-14 에 `chart_only` 에서 이리로 옮겨왔다(본문·그림이 같은 분해를 준다)
+    expected_answerable: true
+
+  conditional:
+    desc: 조건·전제가 붙은 질문. 조건을 놓치면 다른 값을 답한다
+    expected_answerable: true
+
+  boundary:
+    desc: >
+      정답 구성요소가 **원문의 구조 경계**(섹션 헤더 등) 양쪽에 걸려 있다. 한쪽만 회수하면 절반만 답한다.
+      `[2026-09-14 정정]` 옛 설명은 "전망 범위의 끝(첫 해·마지막 해)" 이었는데 **실물과 반대**였다 —
+      type 이름에서 추정해 쓴 것이고 검증되지 않았다. 실물의 `intent` 가 근거다:
+      V41 "답이 섹션 헤더를 사이에 두고 두 문단에 갈려 있다" · V43 "가구 유형 두 개가 섹션 헤더로 갈려 있다"
+    expected_answerable: true
+
+  chunk_boundary:
+    desc: >
+      정답이 **인위적 분할**(청크 경계)에 걸린다. `boundary` 와 다른 축이다 —
+      저쪽은 **원문이 이미 갖고 있는 구조 경계**, 이쪽은 **우리가 만든 경계**다.
+      이 구분은 **청킹 전략 비교에 직접 쓰인다**: `boundary` 는 어떤 청킹에서도 걸리지만
+      `chunk_boundary` 는 청킹을 바꾸면 사라질 수 있다.
+      ▲ (미확정) V44 의 두 span 이 파싱 단계에서는 **같은 `text` 요소 안**에 있다 —
+      이 유형이 맞는지는 청킹을 실제로 돌려야 판정된다
+    expected_answerable: true
+
+  false_premise:
+    desc: >
+      질문의 전제가 틀렸다. 교정해야 통과한다.
+      ⚠️ `answerable=true` 다 — 교정하려면 **전제를 반박할 근거를 회수해야** 하기 때문이다.
+      `[실측]` V19·V20·V21 셋 다 anchor 를 갖는다
+    expected_answerable: true
+
+  no_answer:
+    desc: >
+      답이 없다고 말해야 통과한다.
+      🔴 **expected_answerable 을 걸지 않는다** — 이 type 이 검색 관점에서 전혀 다른 둘을
+      뭉뚱그리고 있다. `[실측]`
+        · 근거 자체가 없음        V16·V17 (answerable=false · gold 0)
+        · "없음"을 입증할 근거가 있음  V15·Q50·V18 (answerable=true · anchor 1)
+      뒤쪽은 전제표를 회수해야 답할 수 있으므로 **검색은 성공해야 한다.**
+      (미확정) 이 둘을 별도 type 으로 가를지는 사용자 결정. 가르기 전까지 검사하지 않는다
+    # expected_answerable: (의도적으로 비움)
+
+# ── 근거의 양식 ──────────────────────────────────────────────────────────────
+# `GoldEvidence.modality` 의 허용 목록. **retrieval lane 과 다른 축이다** —
+# 여기 `footnote` 는 `rag.schema.element.Lane` 에 없고, 여기 `text` 는 거기서 `prose` 다.
+# figure 를 OCR 해 prose lane 으로 색인해도 gold 의 modality 는 figure 로 남는다.
+modalities:
+  text:     본문 서술
+  table:    표
+  footnote: 각주
+  figure:   그림·차트
+
+# ── 진단 태그 ────────────────────────────────────────────────────────────────
+# `prefix:value` 로 쓴다. 집계는 prefix 로 한다
+diagnostic_tag_prefixes:
+  difficulty: [easy, medium, hard]
+
+# ── 이 catalog 로 검사하지 않는 것 ───────────────────────────────────────────
+not_checked:
+  - "type 별 최소 문항 수 — 40문항 × 14종이면 유형당 2~3건이라 애초에 비교 불가 (framework ⑦)"
+  - "no_answer 의 expected_answerable — 위 참조. 가르기 전까지 미정"

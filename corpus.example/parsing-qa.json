@@ -1,0 +1,28 @@
+{
+  "_what": "이 코퍼스의 **Parsing QA acceptance policy** 틀. 🔴 정책이지 사실이 아니다 — 관측된 사실은 corpus-profile.json 이 갖는다. 섞으면 측정값과 통과 기준의 출처가 꼬인다",
+  "_how": "🔴 **이 파일이 없으면 `./run.sh parsing-qa` 가 QAPolicyError 로 멈춘다.** 합격선은 코드가 아니라 코퍼스가 선언하고, kit 은 빠진 값을 추측하지 않는다. `cp -r corpus.example corpus` 로 복사한 뒤 아래 값을 **당신 코퍼스로 다시 정한다**",
+  "_template": "🔴 **아래 structural 값은 아무것도 막지 않는 자리표다.** 그대로 두면 '파서가 터졌나' 를 못 잡는다. `./run.sh profile <파일들>` 과 `./run.sh corpus-profile` 을 먼저 돌려 실제 수를 보고 올린다",
+
+  "structural": {
+    "_what": "파서가 **터졌나**. ▲ 이 층은 의미 오류를 못 잡는다 — 라벨이 틀린 표는 숫자가 맞아서 여기를 그냥 통과한다. 그래서 fidelity 층이 따로 있다",
+    "_min_pages": "문서 단위(page·slide·sheet) 최소 수. §1 프로파일의 unit_count 보다 낮게 둔다 — 파서가 절반을 잃었을 때 걸리도록",
+    "min_pages": 1,
+    "_min_elements": "element 최소 수. §1 실측의 70~90% 선이 쓸만하다",
+    "min_elements": 1,
+    "_max_empty_ratio": "본문이 빈 element 비율 상한. 이미지 PDF 는 자연히 높다 — 프로파일의 '텍스트 없는 page' 를 보고 정한다",
+    "max_empty_ratio": 0.30,
+    "_max_duplicate_ratio": "같은 본문이 반복되는 비율 상한. 머리말·꼬리말이 element 로 잡히는 파서는 높게 나온다",
+    "max_duplicate_ratio": 0.20
+  },
+
+  "fidelity": {
+    "_what": "파서가 **틀렸나**. 근거가 원본에만 있는 문항이 현재 파싱본에서 해결되나",
+    "_not_measured": "🔴 **충실도셋을 만들기 전에는 이 게이트가 `NOT_MEASURED`(exit 3) 다. 통과가 아니다.** 정책만으로는 판정하지 않는다 — 집합이 사람 검토를 받아야 판정이 열린다",
+    "_min_resolved": "몇 건이 해결되어야 통과인가. **회귀 인수조건으로 쓴다** — '고치기 전 FAIL · 고친 뒤 PASS' 를 구별하는 값이면 된다. 전건 해결을 요구하면 대개 달성 불가다",
+    "min_resolved": 0,
+    "_total_expected": "충실도셋 크기. 🔴 **실제 집합 크기와 달라지면 FAIL 이다** — 집합이 줄면 비율이 좋아지므로 분모를 정책이 못박는다",
+    "total_expected": 0,
+    "_min_case_status": "draft | reviewed | approved — 어느 성숙도 이상이면 이 집합으로 판정하나. 틀에서는 가장 보수적인 쪽을 둔다",
+    "min_case_status": "reviewed"
+  }
+}
