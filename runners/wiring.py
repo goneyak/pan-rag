@@ -30,6 +30,7 @@ from typing import Any
 
 from _boot import ROOT                                            # noqa: F401,E402
 
+from rag.indexes.population import indexed_chunks
 from rag.pipeline import PipelineSpec                                   # noqa: E402
 from rag.retrievers import (BM25Retriever, DecomposedRetriever,         # noqa: E402
                             DedupedRetriever, DenseExactRetriever,
@@ -213,6 +214,8 @@ def build_retriever(spec: PipelineSpec, V, meta, by_id, *, strict: bool = True,
     색인 메타와 대조해 다른 공간이면 `IncompatibleArtifact` 로 서고 안쪽은 돌지 않는다. 러너는 이제
     `check_compatible` 을 몰라도 된다. `allow_unchecked=True` 는 **테스트 전용**이다(AST 테스트가 지킨다).
     """
+    # Controlled vector-backed comparison: one candidate membership for every leaf and wrapper.
+    by_id = indexed_chunks(meta, by_id)
     dense = _dense(V, meta, by_id)
 
     def _sparse_vec():

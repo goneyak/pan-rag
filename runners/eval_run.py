@@ -28,6 +28,7 @@ from _boot import ROOT                                            # noqa: F401,E
 
 from rag import registry                                                  # noqa: E402
 from rag.evaluation import load_golden                                    # noqa: E402
+from rag.indexes.population import indexed_chunks, population_record
 from rag.evaluation.retrieval import (EVALUATOR_VERSION, FailureStage, Hit,  # noqa: E402
                                       evidence_identity_matches, match_evidence, score_cases)
 from rag.retrievers import IncompatibleArtifact                     # noqa: E402
@@ -69,6 +70,12 @@ EDITIONS = _corpus_documents()
 # env 경로를 탄다 — 그 넷은 2c 에서 옮긴다
 # legacy env 거부 목록·해석은 `wiring.resolve_recipe` 하나다 — 러너마다 두면 갈라진다
 # 🔴 `CONFIG` 리터럴을 지웠다 (P0-2 2e) — `ResolvedRecipe.search_config()` 가 정본이다
+
+
+def evidence_in_index(e, indexed) -> bool:
+    """Check actual indexed membership, with source identity."""
+    return any(evidence_identity_matches(e, document_id=c.document_id, edition=c.edition)
+               and match_evidence(e, c.content) for c in indexed.values())
 
 
 def load_index(editions: list[str], resolved):
@@ -328,12 +335,12 @@ def main() -> None:
     emb = build_embedder(spec)
 
     # 색인에 gold 가 존재하는지 — `not_in_index` 를 가르는 근거
-    chunks = list(by_id.values())
+    indexed = indexed_chunks(meta, by_id)
+    population = population_record(indexed, by_id)
+    print(f"■ candidate population: {population}")
 
     def in_index(e) -> bool:
-        # P05 will restrict this diagnostic to actual indexed candidates.
-        return any(evidence_identity_matches(e, document_id=c.document_id, edition=c.edition)
-                   and match_evidence(e, c.content) for c in chunks)
+        return evidence_in_index(e, indexed)
 
     # ── 배선 — **스펙 하나로 조립한다** ─────────────────────────────────
     # 🔴 전에는 이 자리에 `if` 나열 50줄이 있었고 **같은 것이 `answer_run`·`fail_diag`·
@@ -418,6 +425,10 @@ def main() -> None:
                       golden_version=loaded.golden_version)
 
     # ── 리포트 ──────────────────────────────────────────────────────────
+    for result in run.cases:
+        result.population_policy = population["policy"]
+        result.candidate_ids_sha256 = population["candidate_ids_sha256"]
+
     s = run.summary()
     print(f"{'='*74}")
     print(f"  Level 2 — 기술통계  (top_k={top_k} · pass@{a.pass_at})")
@@ -469,12 +480,18 @@ def main() -> None:
     if out.exists():
         with out.open(encoding="utf-8") as previous:
             for line in previous:
-                if line.strip() and json.loads(line).get("evaluator_version") != EVALUATOR_VERSION:
-                    raise ValueError("Existing evaluation uses a different or unknown evaluator; choose a new --out file.")
+                if not line.strip():
+                    continue
+                record = json.loads(line)
+                if (record.get("evaluator_version") != EVALUATOR_VERSION
+                        or record.get("population_policy") != population["policy"]
+                        or record.get("candidate_ids_sha256") != population["candidate_ids_sha256"]):
+                    raise ValueError("Existing evaluation uses a different or unknown evaluator/population; choose a new --out file.")
     spec_path = out.with_name(out.name + ".spec.json")
     spec_path.write_text(json.dumps(
         {**spec.as_dict(), "_metrics": s, "_top_k": top_k, "_pass_at": a.pass_at,
          "_evaluator_version": EVALUATOR_VERSION,
+         "_candidate_population": population,
          # 🔴 **실제로 쓴 구성 전체** (P0-2 2b) — recipe id · 내용 해시 · resolved 해시 ·
          # recipe 와 다르게 돈 축(overrides) · runtime. 이 한 칸으로 런을 다시 만든다
          "_resolved": resolved.to_artifact(),
