@@ -35,7 +35,8 @@ from _boot import ROOT                                            # noqa: F401,E
 from rag.evaluation import load_selected_golden                     # noqa: E402
 from golden_selection import (add_golden_selection_args,          # noqa: E402
                               golden_selection_from_args)
-from rag.evaluation.retrieval import match_evidence                 # noqa: E402
+from rag.indexes.population import indexed_chunks, population_record
+from rag.evaluation.retrieval import evidence_identity_matches, match_evidence                 # noqa: E402
 from rag.context.citation import format_location                    # noqa: E402
 from eval_run import EDITIONS, load_index                           # noqa: E402
 from wiring import (require_sparse_support, build_dense, build_embedder, build_retriever, describe,     # noqa: E402
@@ -91,7 +92,10 @@ def main() -> None:
     r = resolve_from_run(ROOT / a.run, runner="diag")
     spec, SEARCH = r.pipeline_for("diag"), r.search_config()
     V, meta, by_id, excluded = load_index(EDITIONS, r)
+    indexed = indexed_chunks(meta, by_id)
     ex_ids = {e.get("chunk_id") for e in excluded}
+    print(f"■ current candidate population: {population_record(indexed, by_id)}")
+    print("▲ Current corrected matching/population rules; historical runs may differ.")
     print(f"■ 색인 {V.shape[0]}청크 · 제외 {len(excluded)}건 · 진단 대상 {len(targets)}건\n")
 
     # 🔴 색인과 같은 모델 (D-051) — 런이 쓴 recipe 의 embed_model
@@ -140,11 +144,15 @@ def main() -> None:
         for e in c.gold_evidence:
             print(f"   · {e.evidence_id}  {ev_label(e)}")
             # 같은 판본 안에서 이 근거를 품은 청크를 전부 찾는다
-            holders = [ch for ch in chunks
-                       if (ch.edition == e.edition or e.edition is None)
+            matches = [ch for ch in chunks
+                       if evidence_identity_matches(e, document_id=ch.document_id, edition=ch.edition)
                        and match_evidence(e, ch.content)]
+            holders = [ch for ch in matches if ch.chunk_id in indexed]
+            absent = [ch for ch in matches if ch.chunk_id not in indexed]
+            if absent:
+                print(f"       non-indexed matching chunks: {len(absent)} (backend excluded: {sum(ch.chunk_id in ex_ids for ch in absent)})")
             if not holders:
-                print(f"       🔴 색인에 없다 — not_in_index 여야 한다")
+                print("       No matching evidence in the indexed candidate population.")
                 continue
             for ch in holders[:a.holders]:
                 r = rank_of.get(ch.chunk_id)

@@ -86,6 +86,8 @@ class CaseResult(StrictModel):
     case_id: str
     type: str
     evaluator_version: str | None = None  # None denotes an unversioned record.
+    population_policy: str | None = None
+    candidate_ids_sha256: str | None = None
     status: str                                # "pass" | "fail"
     first_relevant_rank: int | None = None
     hit_at: dict[str, bool] = Field(default_factory=dict)      # "1"·"3"·"5"·"10"

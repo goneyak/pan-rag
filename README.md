@@ -141,7 +141,7 @@ RAGKIT_VERIFIER=<사람> ./run.sh golden-migrate ...
 | 평가기 · row-document-v2 | anchor는 직렬화된 동일 행에서 label·값을 대조하고 원본 문서 및 선언된 판본을 확인한다. 열 좌표·의미 검증은 아니다 | 과거 결과와 평가기 버전이 다르다. 새 출력 경로에서 평가한다. 상세: `knowledge/p04-evaluator-correctness.md` |
 | 지원 제한 · learned sparse | `sparse_vec`·`hybrid_sparse` 는 **`eval` 에만** 연결됐다. `query`·`answer`·`diag`·`pipecheck` 는 시작 시점에 "지원 안 함" 으로 선다 | sparse 구성은 `eval` 로 잰다. dense·bm25·hybrid 는 전 명령에서 된다 |
 | 지원 제한 · BM25 단독 | 검색 자체는 임베더 없이 돈다. 다만 CLI 는 아직 dense 색인(`embed`)을 읽고 임베더를 만든다 — 모델 서버·색인과 분리된 **오프라인 E2E 는 없다** | BM25 를 쓰려 해도 먼저 `embed` 로 색인을 만든다 |
-| 🔴 BM25 와 dense 의 검색 모집단 | dense 는 색인된 벡터만, BM25 는 재생성한 청크 전체를 본다 (리뷰 지적 · 미대조) | `hybrid` 가 좋아졌을 때 **후보 집합이 달라서**인지 순위가 좋아서인지 가르지 않았다 |
+| BM25와 dense의 검색 모집단 · indexed-candidates-v1 | 벡터 기반 CLI 비교에서 색인 메타데이터의 청크 집합으로 통일한다. BM25 IDF도 같은 집합에서 계산한다 | 과거 결과와 모집단 정책이 다를 수 있다. 독립 lexical 경로는 아직 미지원. 상세: `knowledge/p05-population-integrity.md` |
 | 🔴 해시 범위 | `retrieval_hash` 에 planner 가 없고, 필터·재작성 YAML 은 **경로만** 들어간다 (리뷰 지적 · 미대조) | 필터 파일을 고쳤으면 해시가 같아도 **다른 런**이다 — 런 메모에 적는다 |
 | 🔴 생성 후 검사 | 컨텍스트가 글자 예산에 잘려도 인용·완전성 검사는 잘리기 전 본문을 본다 (리뷰 지적 · 미대조) | 생성 실패를 분석할 때 모델이 **실제로 본** 컨텍스트부터 확인한다 |
 | 파서 | 로컬 파서는 **Markdown · HTML** 뿐이다. PDF·이미지는 Databricks `ai_parse_document` 레인이다. PPTX·DOCX·XLSX 는 MIME 표에만 있다 | Databricks 가 없으면 PDF 는 텍스트로 바꿔 넣거나 파서 어댑터를 붙인다 (`rag/parsers/base.py`) |
