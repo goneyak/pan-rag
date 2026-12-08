@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from rag.evaluation.retrieval import _num_in, _norm, match_evidence
+from rag.evaluation.retrieval import _num_in, _norm, _norm_rows, match_evidence
 from rag.schema.case import GoldAnchor, GoldEvidence, MatchMode, SourceLocator
 
 
@@ -55,8 +55,11 @@ def test_row_end_value_not_fused_with_next_row_leading_digit():
 def test_row_head_value_not_fused_with_previous_row_trailing_digit():
     """앞 행이 숫자로 끝나도 다음 행 머리 숫자는 따로 읽힌다 — 경계는 양쪽이다."""
     text = "연도 | 값\n2024 | 12\n2025 | 17"
-    assert _num("2025", text)
-    assert _num("12", text)
+    # Match actual row labels; also test numeric row boundaries directly.
+    assert match_evidence(_anchor_ev("2025", ["17"]), text) == "anchor"
+    assert match_evidence(_anchor_ev("2024", ["12"]), text) == "anchor"
+    assert _num_in("2025", _norm_rows(text))
+    assert _num_in("12", _norm_rows(text))
 
 
 def test_crlf_row_boundary_is_also_a_boundary():

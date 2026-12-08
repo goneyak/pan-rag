@@ -29,6 +29,9 @@ from rag.schema.case import GoldEvidence, GoldenCase, MatchMode
 from rag.schema.document import FacetedModel, StrictModel
 
 
+EVALUATOR_VERSION = "row-document-v2"
+
+
 class FailureStage(str, Enum):
     """**어느 층에서 실패했나.** 범용이다 — 코퍼스별 세부 원인은 `diagnostic_tags` 로.
 
@@ -82,6 +85,7 @@ class CaseResult(StrictModel):
 
     case_id: str
     type: str
+    evaluator_version: str | None = None  # None denotes an unversioned record.
     status: str                                # "pass" | "fail"
     first_relevant_rank: int | None = None
     hit_at: dict[str, bool] = Field(default_factory=dict)      # "1"·"3"·"5"·"10"
@@ -202,7 +206,7 @@ def _norm_rows(s: str | None) -> str:
     값 `20` 이 숫자 경계 검사에서 떨어졌다. 검색기는 그 표를 1위로 가져왔는데 `not_in_index` 로 찍혔다.
     줄바꿈은 파서의 띄어쓰기 잡음(G-01)이 아니라 **직렬화가 만든 구조 경계**다.
     ▲ 행 안 공백은 **여전히 접는다** — 경계로 올리면 `1 700` 의 `700` 이 새로 걸린다(G-01 이 막던 것).
-    span·label 은 이 함수를 쓰지 않는다 — 그쪽은 줄바꿈을 넘어서도 맞아야 한다."""
+    span 은 이 함수를 쓰지 않는다 — 줄바꿈을 넘어서도 맞아야 한다. anchor 는 행 안에서만 맞춘다."""
     return "\n".join(re.sub(r"\s+", "", line) for line in (s or "").splitlines())
 
 
@@ -217,22 +221,24 @@ def _num_in(value: str, text: str) -> bool:
     ▲ `62` ↔ `62.0` 도 다른 값으로 본다 — 표기 정규화는 여기서 하지 않는다.
     """
     v = _norm(value)
-    return re.search(r"(?<![\d.,])" + re.escape(v) + r"(?![\d,]*\d)(?!\.\d)", text) is not None
+    if not v:
+        return False
+    return re.search(r"(?<![\d.,\-−])" + re.escape(v) + r"(?![\d,]*\d)(?!\.\d)", text) is not None
 
 
 def match_evidence(e: GoldEvidence, chunk_text: str) -> str | None:
     """이 청크가 이 근거를 담고 있나. 담고 있으면 **무엇으로 맞췄는지**를 돌려준다.
 
-    anchor 는 `label` 을 **함께 요구한다** — anchor 는 원래 표의 한 행을 가리키는 것이고,
-    값만 보면 같은 수치를 가진 아무 행에나 걸린다. 골든셋 자체가 전 건
-    `row_unique=True` 라고 주장하므로 label+values 가 행을 특정하는 것이 그 주장과 맞다.
+    Anchor label and all values must occur on a single serialized row.
+    Newlines delimit rows; whitespace within a row is normalized.
+    This is not cell-coordinate or semantic verification.
     """
     t = _norm(chunk_text)
-    t_rows = _norm_rows(chunk_text)          # 수치는 행 경계를 살린 텍스트에서 잰다 (C-13)
+    rows = _norm_rows(chunk_text).splitlines()
     by_span = bool(e.evidence_text) and any(g in t for g in _grams(e.evidence_text))
     by_anchor = any(
-        a.values and _norm(a.label) in t and all(_num_in(v, t_rows) for v in a.values)
-        for a in e.anchors)
+        a.values and _norm(a.label) in row and all(_num_in(v, row) for v in a.values)
+        for a in e.anchors for row in rows)
 
     if e.match_policy is MatchMode.SPAN:
         return "span" if by_span else None
@@ -245,6 +251,13 @@ def match_evidence(e: GoldEvidence, chunk_text: str) -> str | None:
 
 
 # ── 채점 ────────────────────────────────────────────────────────────────────
+def evidence_identity_matches(e: GoldEvidence, *, document_id: str | None,
+                              edition: str | None) -> bool:
+    """Missing identity cannot establish relevance."""
+    return bool(document_id and document_id == e.source_document_id
+                and (not e.edition or edition == e.edition))
+
+
 def score_case(
     case: GoldenCase,
     hits: Sequence[Hit],
@@ -261,6 +274,7 @@ def score_case(
             안 주면 색인 부재와 검색 실패가 뭉개진다 — 그 경우 `note` 에 남긴다.
     """
     res = CaseResult(case_id=case.case_id, type=case.type, status="fail",
+                     evaluator_version=EVALUATOR_VERSION,
                      gold_count=len(case.gold_evidence),
                      diagnostic_tags=list(case.diagnostic_tags))
 
@@ -274,8 +288,7 @@ def score_case(
 
     for h in hits[:top_k]:
         for e in case.gold_evidence:
-            # 판본이 다르면 같은 수치여도 다른 답이다 (G-13 · G-14)
-            if e.edition and h.edition and e.edition != h.edition:
+            if not evidence_identity_matches(e, document_id=h.document_id, edition=h.edition):
                 continue
             by = match_evidence(e, h.content)
             if by and not any(m.evidence_id == e.evidence_id for m in res.matched):
@@ -308,15 +321,21 @@ def score_case(
     else:
         res.note = "in_index 를 안 줬다 — 색인 부재와 검색 실패를 **못 가른다**"
 
-    # 판본만 틀렸나 — 같은 근거가 다른 판본 청크에 있었나
-    gold_eds = {e.edition for e in case.gold_evidence if e.edition}
-    if gold_eds:
-        for h in hits[:top_k]:
-            if h.edition and h.edition not in gold_eds:
-                if any(match_evidence(e, h.content) for e in case.gold_evidence):
-                    res.failure_stage = FailureStage.WRONG_VERSION
-                    res.note = f"gold 판본 {sorted(gold_eds)} 인데 {h.edition} 을 물어왔다"
-                    return res
+    # Compare identity against the same gold evidence whose text matched.
+    for h in hits[:top_k]:
+        for e in case.gold_evidence:
+            if not match_evidence(e, h.content):
+                continue
+            if e.edition and h.edition and e.edition != h.edition:
+                res.failure_stage = FailureStage.WRONG_VERSION
+                res.note = "Matching text belongs to a different edition."
+                return res
+            if h.document_id and h.document_id != e.source_document_id:
+                res.failure_stage = FailureStage.WRONG_DOCUMENT
+                res.note = "Matching text belongs to a different source document."
+                return res
+            if not h.document_id or (e.edition and not h.edition):
+                res.note = "Matching text lacks required source identity; not credited."
 
     res.failure_stage = FailureStage.RETRIEVAL_MISS
     return res
