@@ -138,7 +138,7 @@ RAGKIT_VERIFIER=<사람> ./run.sh golden-migrate ...
 
 | 자리 | 무엇이 다른가 | 어떻게 쓰나 |
 |---|---|---|
-| 🔴 채점기 행 경계 | anchor 의 label 과 값이 **같은 행**에 있는지 묶지 않는다 — 다른 행의 label·값 조합도 근거로 인정할 수 있다 (리뷰 지적 · 미대조). ✅ 숫자 경계(`62` ≠ `62.9`)는 고쳤다 `[2026-09-30]` | `eval` 점수는 **후하게** 나올 수 있다. 같은 값이 여러 행에 있는 표 문항은 `diag` 로 실제 top-k 를 열어 본다 |
+| 평가기 · row-document-v2 | anchor는 직렬화된 동일 행에서 label·값을 대조하고 원본 문서 및 선언된 판본을 확인한다. 열 좌표·의미 검증은 아니다 | 과거 결과와 평가기 버전이 다르다. 새 출력 경로에서 평가한다. 상세: `knowledge/p04-evaluator-correctness.md` |
 | 지원 제한 · learned sparse | `sparse_vec`·`hybrid_sparse` 는 **`eval` 에만** 연결됐다. `query`·`answer`·`diag`·`pipecheck` 는 시작 시점에 "지원 안 함" 으로 선다 | sparse 구성은 `eval` 로 잰다. dense·bm25·hybrid 는 전 명령에서 된다 |
 | 지원 제한 · BM25 단독 | 검색 자체는 임베더 없이 돈다. 다만 CLI 는 아직 dense 색인(`embed`)을 읽고 임베더를 만든다 — 모델 서버·색인과 분리된 **오프라인 E2E 는 없다** | BM25 를 쓰려 해도 먼저 `embed` 로 색인을 만든다 |
 | 🔴 BM25 와 dense 의 검색 모집단 | dense 는 색인된 벡터만, BM25 는 재생성한 청크 전체를 본다 (리뷰 지적 · 미대조) | `hybrid` 가 좋아졌을 때 **후보 집합이 달라서**인지 순위가 좋아서인지 가르지 않았다 |

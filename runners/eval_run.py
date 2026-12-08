@@ -28,8 +28,8 @@ from _boot import ROOT                                            # noqa: F401,E
 
 from rag import registry                                                  # noqa: E402
 from rag.evaluation import load_golden                                    # noqa: E402
-from rag.evaluation.retrieval import (FailureStage, Hit, match_evidence,  # noqa: E402
-                                      score_cases)
+from rag.evaluation.retrieval import (EVALUATOR_VERSION, FailureStage, Hit,  # noqa: E402
+                                      evidence_identity_matches, match_evidence, score_cases)
 from rag.retrievers import IncompatibleArtifact                     # noqa: E402
 from rag.pipeline import PipelineSpec, QueryPipeline                      # noqa: E402
 from wiring import (build_planner, build_embedder, build_retriever, describe,   # noqa: E402
@@ -329,12 +329,11 @@ def main() -> None:
 
     # 색인에 gold 가 존재하는지 — `not_in_index` 를 가르는 근거
     chunks = list(by_id.values())
-    by_ed = collections.defaultdict(list)
-    for c in chunks:
-        by_ed[c.edition].append(c)
 
     def in_index(e) -> bool:
-        return any(match_evidence(e, c.content) for c in by_ed.get(e.edition, chunks))
+        # P05 will restrict this diagnostic to actual indexed candidates.
+        return any(evidence_identity_matches(e, document_id=c.document_id, edition=c.edition)
+                   and match_evidence(e, c.content) for c in chunks)
 
     # ── 배선 — **스펙 하나로 조립한다** ─────────────────────────────────
     # 🔴 전에는 이 자리에 `if` 나열 50줄이 있었고 **같은 것이 `answer_run`·`fail_diag`·
@@ -391,6 +390,7 @@ def main() -> None:
             out.append(Hit(rank=h.rank, chunk_id=h.chunk_id,
                            content=(c.content if c else h.content_preview),
                            facets=c.facets if c else {},
+                           edition=c.edition if c else None,
                            document_id=c.document_id if c else None,
                            score=h.score, lane=c.lane.value if c else None))
         return out
@@ -465,9 +465,16 @@ def main() -> None:
     # 런 파일만 보고는 "어느 구성으로 낸 점수인가" 를 알 수 없었다 —
     # 오늘 `검색 29 vs 30` 기준선 혼선이 정확히 그래서 났다.
     # append 파일이라 헤더를 못 쓰므로 **사이드카**로 둔다
+    # Never mix historical unversioned records and corrected evaluator output.
+    if out.exists():
+        with out.open(encoding="utf-8") as previous:
+            for line in previous:
+                if line.strip() and json.loads(line).get("evaluator_version") != EVALUATOR_VERSION:
+                    raise ValueError("Existing evaluation uses a different or unknown evaluator; choose a new --out file.")
     spec_path = out.with_name(out.name + ".spec.json")
     spec_path.write_text(json.dumps(
         {**spec.as_dict(), "_metrics": s, "_top_k": top_k, "_pass_at": a.pass_at,
+         "_evaluator_version": EVALUATOR_VERSION,
          # 🔴 **실제로 쓴 구성 전체** (P0-2 2b) — recipe id · 내용 해시 · resolved 해시 ·
          # recipe 와 다르게 돈 축(overrides) · runtime. 이 한 칸으로 런을 다시 만든다
          "_resolved": resolved.to_artifact(),
