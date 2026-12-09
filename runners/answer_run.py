@@ -79,6 +79,10 @@ def main() -> None:
     add_golden_selection_args(ap)
     ap.add_argument("--out", default="runs/runs.answer.jsonl")
     a = ap.parse_args()
+    from rag.contract.run_evidence import assert_new_run, publish_run, models_digest, inputs_record, runtime_record
+    from rag.indexes.population import indexed_chunks
+    out_path = ROOT / a.out
+    assert_new_run(out_path, ".resolved.json")
 
     # ── 구성 — **recipe 하나에서 푼다** ─────────────────────────────────────
     # 🔴 **생성 여부는 구성이 아니라 실행 모드다** — `pipeline_for("answer")` 가 켠다.
@@ -107,6 +111,10 @@ def main() -> None:
     if a.cases:
         want = set(a.cases.split(","))
         cases = [c for c in cases if c.case_id in want]
+        if {c.case_id for c in cases} != want:
+            raise ValueError("requested answer cases missing from selected cohort")
+    if not cases:
+        raise ValueError("empty selected answer cohort")
     print(f"■ 골든셋 — 대상 {len(cases)}건")
 
     # 🔴 청커 축도 recipe 에서 — `load_index` 가 청크를 **재생성**해 본문을 붙이고
@@ -157,13 +165,12 @@ def main() -> None:
           f" · max_tokens {gcfg.max_tokens} · 프롬프트 **{gen.prompt.id}** ({gcfg.prompt}"
           f" · {gcfg.prompt_digest[:19]})\n")
 
-    out_path = ROOT / a.out
-    # 🔴 **실제로 쓴 구성을 결과 옆에 남긴다** — 전엔 answer 런에 검색 구성 사이드카가
-    # **없어서** 어느 구성으로 낸 답인지 로그의 명령줄로만 알 수 있었다(2a 확인)
-    import json
-    side = out_path.with_name(out_path.name + ".resolved.json")
-    side.write_text(json.dumps({**resolved.to_artifact(), "prompt_id": gen.prompt.id},
-                               ensure_ascii=False, indent=2), encoding="utf-8")
+    provenance = {**resolved.to_artifact(), "prompt_id": gen.prompt.id,
+                  "_runtime_evidence": runtime_record(), "_golden_sha256": loaded.golden_sha256,
+                  "_selected_cases_sha256": models_digest(cases),
+                  "_inputs": inputs_record(indexed_chunks(meta, by_id), V, meta),
+                  "_requested_cases": [c.case_id for c in cases]}
+    blocked_cases = []
     results = []
     for c in cases:
         tr = pipe.run(c.query, run_id=c.case_id)
@@ -171,6 +178,7 @@ def main() -> None:
         if r is None:
             # 관문이 막았거나 생성을 안 탔다. **조용히 건너뛰지 않는다**
             blocked = [s.name for s in tr.spans if s.kind == "GUARDRAIL" and s.note]
+            blocked_cases.append(c.case_id)
             print(f"🔴 {c.case_id} 생성 없음 — 관문 {blocked or '미상'}\n")
             continue
         results.append(r)
@@ -182,10 +190,9 @@ def main() -> None:
             print(f"   ▲ 근거 조정 — 버림 {r.raw_meta.get('dropped')} · 자름 {r.raw_meta.get('truncated')}")
         print()
 
-    with out_path.open("a", encoding="utf-8") as f:
-        for r in results:
-            f.write(r.model_dump_json() + "\n")
-    print(f"→ {a.out} ({len(results)}행 append)")
+    provenance["_blocked_cases"] = blocked_cases
+    publish_run(out_path, [r.model_dump(mode="json") for r in results], provenance, suffix=".resolved.json")
+    print(f"→ {a.out} ({len(results)} sealed rows; {len(blocked_cases)} blocked)")
 
 
 if __name__ == "__main__":

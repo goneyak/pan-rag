@@ -30,6 +30,9 @@ def scan_dir(docs_dir: Path) -> list[SourceFile]:
         out.append(SourceFile(
             source_id=p.stem, path=str(p.relative_to(docs_dir.parent)),
             content_hash=file_hash(data), bytes=len(data)))
+    ids = [f.source_id for f in out]
+    if len(set(ids)) != len(ids):
+        raise ValueError("duplicate source ID in document directory")
     return out
 
 

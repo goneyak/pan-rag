@@ -31,6 +31,8 @@ from rag.evaluation import load_golden                                    # noqa
 from rag.indexes.population import (indexed_chunks, population_record, lexical_chunks,
                                     POPULATION_POLICIES, LEXICAL_POPULATION)
 from rag.indexes.artifact import read_artifact
+from rag.contract.run_evidence import (assert_new_run, publish_run, inputs_record,
+                                       models_digest, runtime_record)
 from rag.evaluation.retrieval import (EVALUATOR_VERSION, FailureStage, Hit,  # noqa: E402
                                       evidence_identity_matches, match_evidence, score_cases)
 from rag.retrievers import IncompatibleArtifact                     # noqa: E402
@@ -312,6 +314,8 @@ def main() -> None:
     if a.parsed_dir is not None and (not a.golden or not a.out):
         ap.error("--parsed-dir requires explicit --golden and --out")
     a.golden = a.golden or str(ROOT / "corpus" / "golden" / "cases.migrated.jsonl")
+    out = Path(a.out) if a.out else ROOT / "runs" / "runs.eval.jsonl"
+    assert_new_run(out)
 
     # ── 구성 — **recipe 하나에서 푼다** (P0-2 2b) ──────────────────────────
     # CLI 이름 → PipelineSpec 축. **이름이 다른 건 `filter` 하나뿐이다**
@@ -334,6 +338,8 @@ def main() -> None:
                                        "parsed_dir": str(a.parsed_dir.resolve()) if a.parsed_dir is not None else None})
     spec = resolved.pipeline_for("eval")
     top_k = spec.top_k
+    if a.pass_at < 1:
+        ap.error("pass-at must be positive")
     if a.parsed_dir is not None and resolved.population_policy != LEXICAL_POPULATION:
         ap.error("--parsed-dir requires lexical population")
 
@@ -350,6 +356,8 @@ def main() -> None:
                          unlock_reason=a.unlock_reason or None,
                          # 경로는 **호출자가 준다** — 범용 코드가 코퍼스 자리를 알면 안 된다
                          unlock_log=(a.parsed_dir.parent if a.parsed_dir is not None else ROOT / "corpus") / "unlocks.jsonl")
+    if not loaded.cases:
+        raise ValueError("empty selected evaluation cohort")
     print(f"■ split — {split.value}")
     print(f"■ 골든셋 — {loaded.summary()}\n")
 
@@ -388,6 +396,11 @@ def main() -> None:
     # learned sparse 는 **필요할 때만** 읽는다 — 없는 색인에서 터지지 않게
     sparse = (load_sparse(editions, meta, index_run=resolved.index_run)
               if spec.needs_sparse_query() else None)
+    comparison = {"evaluator_version": EVALUATOR_VERSION, "golden_sha256": loaded.golden_sha256,
+                  "selected_cases_sha256": models_digest(loaded.cases), "split": split.value,
+                  "min_status": a.min_status, "top_k": top_k, "pass_at": a.pass_at,
+                  "population_policy": population["policy"],
+                  "inputs": inputs_record(indexed, V, meta, sparse)}
     retr = build_retriever(spec, V, meta, by_id, sparse=sparse, embedder=emb, search_config=SEARCH,
                            population_policy=resolved.population_policy)
     print(describe(spec, retr) + "\n")
@@ -510,25 +523,8 @@ def main() -> None:
         for x in run.allowances:
             print(f"     · {x}")
 
-    out = Path(a.out) if a.out else ROOT / "runs" / "runs.eval.jsonl"
-    # 🔴 **구성을 결과 옆에 남긴다** (D-042). `CaseResult` 에는 구성이 없어서,
-    # 런 파일만 보고는 "어느 구성으로 낸 점수인가" 를 알 수 없었다 —
-    # 오늘 `검색 29 vs 30` 기준선 혼선이 정확히 그래서 났다.
-    # append 파일이라 헤더를 못 쓰므로 **사이드카**로 둔다
-    # Never mix historical unversioned records and corrected evaluator output.
-    if out.exists():
-        with out.open(encoding="utf-8") as previous:
-            for line in previous:
-                if not line.strip():
-                    continue
-                record = json.loads(line)
-                if (record.get("evaluator_version") != EVALUATOR_VERSION
-                        or record.get("population_policy") != population["policy"]
-                        or record.get("candidate_ids_sha256") != population["candidate_ids_sha256"]):
-                    raise ValueError("Existing evaluation uses a different or unknown evaluator/population; choose a new --out file.")
-    spec_path = out.with_name(out.name + ".spec.json")
-    spec_path.write_text(json.dumps(
-        {**spec.as_dict(), "_metrics": s, "_top_k": top_k, "_pass_at": a.pass_at,
+    sidecar = {**spec.as_dict(), "_metrics": s, "_comparison": comparison,
+         "_runtime_evidence": runtime_record(), "_top_k": top_k, "_pass_at": a.pass_at,
          "_evaluator_version": EVALUATOR_VERSION,
          "_candidate_population": population,
          # 🔴 **실제로 쓴 구성 전체** (P0-2 2b) — recipe id · 내용 해시 · resolved 해시 ·
@@ -544,17 +540,14 @@ def main() -> None:
          # 재라는데 **잴 것이 없었다.** 메모리에만 있는 판은 없는 판이다.
          # ▲ `_golden_path` 도 남긴다 — 판이 같아도 **다른 파일**일 수 있다
          "_golden_path": str(a.golden), "_golden_version": run.golden_version,
-         "_golden_hash": run.golden_hash, "_allowances": list(run.allowances)},
-        ensure_ascii=False, indent=2), encoding="utf-8")
-    with out.open("a", encoding="utf-8") as f:
-        for c in run.cases:
-            f.write(c.model_dump_json() + "\n")
+         "_golden_hash": run.golden_hash, "_allowances": list(run.allowances)}
+    publish_run(out, [c.model_dump(mode="json") for c in run.cases], sidecar)
     # --out 에 상대경로가 오면 relative_to 가 터진다. 표시용이라 실패해도 런을 죽이지 않는다
     try:
         shown = out.resolve().relative_to(ROOT)
     except ValueError:
         shown = out
-    print(f"\n  → case 단위 결과 append: {shown} ({len(run.cases)}행)")
+    print(f"\n  → sealed case results: {shown} ({len(run.cases)}행)")
 
 
 if __name__ == "__main__":
