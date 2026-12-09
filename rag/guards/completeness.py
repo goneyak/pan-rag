@@ -106,7 +106,7 @@ def check_completeness(answer: str, contexts: list[tuple[str, str, str | None]],
     if missing_ctx:
         r.findings.append(Finding(
             rule="axis_missing_from_context", verdict=Verdict.WARN, where="answer",
-            detail=f"질의가 요구한 {axis} {missing_ctx} 의 근거가 **컨텍스트에 없다** — 검색 쪽이다"))
+            detail=f"질의가 요구한 {axis} {missing_ctx} 의 근거가 **전달 컨텍스트에 없다** — 검색 또는 컨텍스트 구성 단계 확인"))
     if dropped:
         r.findings.append(Finding(
             rule="incomplete_answer", verdict=Verdict.WARN, where="answer",

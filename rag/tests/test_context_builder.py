@@ -53,6 +53,8 @@ def test_last_one_is_truncated():
     assert pkg.truncated_ids == ("b",)
     assert pkg.context_chars == 700                  # 400 + (700-400)
     assert pkg.context.endswith("x" * 300)
+    assert pkg.delivered_pairs() == [("a", "x" * 400), ("b", "x" * 300)]
+    assert [c.rank for c in pkg.delivered] == [1, 2]
 
     # 경계 바로 아래 — 자르지 않고 **버린다**
     edge = ContextBuilder(context_k=5, max_context_chars=600).assemble(items)
@@ -90,17 +92,21 @@ def test_context_k_limits_candidates():
         content_preview = "미리보기"
         edition = None
     hits = [_Hit(f"h{i}", i + 1) for i in range(10)]
-    pkg = ContextBuilder(context_k=3, max_context_chars=12000).build(hits, {})
+    from types import SimpleNamespace
+    chunks = {h.chunk_id: SimpleNamespace(content="source", edition=None,
+              lane=SimpleNamespace(value="text"), span=None) for h in hits[:3]}
+    pkg = ContextBuilder(context_k=3, max_context_chars=12000).build(hits, chunks)
     assert [i.chunk_id for i in pkg.items] == ["h0", "h1", "h2"]
     assert pkg.included_ids == ("h0", "h1", "h2")
 
 
-def test_missing_chunk_falls_back_to_preview():
-    """본문을 못 찾으면 `content_preview` — **기존 동작 그대로다.**"""
+def test_missing_chunk_fails_closed():
+    """Unverified previews are not authoritative evidence (A06)."""
     class _Hit:
         chunk_id, rank, content_preview, edition = "없는것", 1, "미리보기", None
-    pkg = ContextBuilder(context_k=5, max_context_chars=12000).build([_Hit()], {})
-    assert "미리보기" in pkg.context
+    from rag.context.builder import MissingContextError
+    with pytest.raises(MissingContextError, match="authoritative"):
+        ContextBuilder(context_k=5, max_context_chars=12000).build([_Hit()], {})
 
 
 # ── E. 빈 컨텍스트 ────────────────────────────────────────────────────────
@@ -114,7 +120,7 @@ def test_empty_is_empty_not_a_crash():
 def test_package_carries_only_what_is_consumed():
     """▲ **지금 실제로 소비되는 것만** 올린다 — 더 올리면 계약이 추정이 된다."""
     assert set(ContextPackage.__dataclass_fields__) == {
-        "context", "items", "included_ids", "dropped_ids", "truncated_ids",
+        "context", "items", "delivered", "included_ids", "dropped_ids", "truncated_ids",
         "context_chars",
         "estimated_tokens"}   # 소비처: `pipeline/runner.py` LLM span 속성 (진단) — 예산은 여전히 글자 수
 
@@ -137,6 +143,7 @@ def test_as_pairs_does_not_reapply_selection():
     items = [_chunk("a", 450, 1), _chunk("b", 100, 2)]
     pkg = ContextBuilder(context_k=5, max_context_chars=500).assemble(items)
     assert [cid for cid, _ in pkg.as_pairs()] == ["a", "b"]   # 버려진 b 도 들어 있다
+    assert pkg.delivered_pairs() == [("a", "x" * 450)]
 
 
 # ── 생성기가 더는 소유하지 않는다 ─────────────────────────────────────────

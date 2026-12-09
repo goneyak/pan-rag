@@ -68,9 +68,19 @@ def _expand(nums: set[str]) -> set[str]:
     return out
 
 
+def citation_rank_map(contexts, ranks: list[int] | None) -> dict[int, int]:
+    """Explicit ranks must align one-to-one; None alone means positional legacy mode."""
+    if ranks is None:
+        return {i + 1: i for i in range(len(contexts))}
+    if len(ranks) != len(contexts) or len(set(ranks)) != len(ranks) or any(r < 1 for r in ranks):
+        raise ValueError("citation ranks must be positive, unique and aligned with contexts")
+    return {r: i for i, r in enumerate(ranks)}
+
+
 def check_grounding(answer: str, contexts: list[tuple[str, str]],
                     query: str = "",
-                    *, ignore_citation_markers: bool = True) -> GuardResult:
+                    *, ignore_citation_markers: bool = True,
+                    ranks: list[int] | None = None) -> GuardResult:
     """`contexts` 는 `(chunk_id, 본문)` 목록. 순서가 인용 번호 `[1]`, `[2]` 순이다.
 
     🔴 **질의의 숫자도 근거로 친다.** `[실측]` `"26년 상품수지는…"` 처럼 **사용자가 물은
@@ -88,6 +98,7 @@ def check_grounding(answer: str, contexts: list[tuple[str, str]],
             "실측 V26: `0.2+0.1+0.1=0.4` 가 오탐. **원리적 한계다**",
             "추론 표지가 없는 추론 — 말투를 바꾸면 빠져나간다. **휴리스틱이다**",
         ])
+    rank_to_index = citation_rank_map(contexts, ranks)
     body = CITE.sub(" ", answer) if ignore_citation_markers else answer
     a_nums = [n for n in _nums(body) if n not in SAFE]
     ctx_nums = set(_nums(query))          # 질의에서 온 숫자는 지어낸 것이 아니다
@@ -116,19 +127,19 @@ def check_grounding(answer: str, contexts: list[tuple[str, str]],
 
     # ── F3 인용 검증 ────────────────────────────────────────────────────
     cites = [int(m.group(1)) for m in CITE.finditer(answer or "")]
-    bad_idx = sorted({c for c in cites if not (1 <= c <= len(contexts))})
+    bad_idx = sorted({c for c in cites if c not in rank_to_index})
     for c in bad_idx:
         r.findings.append(Finding(
             rule="citation_out_of_range", verdict=Verdict.WARN, where="answer",
-            detail=f"[{c}] — 근거는 {len(contexts)}개뿐이다"))
+            detail=f"[{c}] — 근거 번호는 {sorted(rank_to_index)} 뿐"))
 
     # 인용한 근거가 답의 숫자를 하나라도 담고 있나 — 엉뚱한 근거를 단 경우
     # 🔴 숫자 없는 답(서술형)에는 인용 대조를 하지 않는다 — 무의미하고 오탐만 난다(Q47)
     if cites and a_nums:
         cited_nums = set()
         for c in cites:
-            if 1 <= c <= len(contexts):
-                cited_nums |= set(_nums(contexts[c - 1][1]))
+            if c in rank_to_index:
+                cited_nums |= set(_nums(contexts[rank_to_index[c]][1]))
         if not (set(a_nums) & cited_nums):
             r.findings.append(Finding(
                 rule="citation_mismatch", verdict=Verdict.WARN, where="answer",

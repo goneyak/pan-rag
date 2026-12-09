@@ -39,7 +39,7 @@ import re
 from rag.guards.base import Finding, GuardResult, Verdict
 # 숫자 추출·표기 확장의 **정본은 `grounding`** 이다. 여기서 다시 만들지 않는다 —
 # 두 관문이 다른 규칙으로 숫자를 세면 같은 답을 놓고 판정이 갈린다
-from rag.guards.grounding import SAFE, _expand, _nums
+from rag.guards.grounding import SAFE, _expand, _nums, citation_rank_map
 
 CITE = re.compile(r"\[(\d{1,2})\]")
 
@@ -113,8 +113,7 @@ def check_citations(answer: str, contexts: list[tuple[str, str]],
     `ranks` 는 각 컨텍스트에 **실제로 찍힌 번호**다. 주면 그것으로 매핑하고,
     안 주면 `1..n` 으로 가정한다(그 가정을 `not_checked` 에 적는다).
     """
-    idx_by_num = ({r: i for i, r in enumerate(ranks)} if ranks
-                  else {i + 1: i for i in range(len(contexts))})
+    idx_by_num = citation_rank_map(contexts, ranks)
     r = GuardResult(
         guard="citation",
         checked=["citation_in_range", "segment_number_supported", "uncited_number"],
@@ -130,7 +129,7 @@ def check_citations(answer: str, contexts: list[tuple[str, str]],
             "🔴 **파서가 깨뜨린 표기는 오탐으로 남는다** — `20266)` 안의 `2026` 을 못 찾는다. "
             "글자 검색으로 구제하면 D-028 위반(우연 일치)이라 하지 않는다. 고칠 자리는 파서다",
         ])
-    if not ranks:
+    if ranks is None:
         r.not_checked.append(
             "🔴 **인용 번호를 인덱스로 가정했다** — 생성기는 `rank` 를 찍는다. "
             "컨텍스트 상한에 걸려 근거가 버려지면(`dropped`) 번호가 건너뛰어 **엉뚱한 근거와 대조한다.** "
