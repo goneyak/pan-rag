@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 import zipfile
 
+from _boot import ROOT
+
 
 class ReleaseBlocked(RuntimeError):
     pass
@@ -23,8 +25,7 @@ def read_patterns(root):
     path = root / ".egress-patterns"
     if path.is_symlink() or not path.is_file():
         raise ReleaseBlocked("local egress-pattern file missing or symlinked")
-    if subprocess.run(["git", "ls-files", "--error-unmatch", "--", path.name],
-                      cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+    if git(root, "ls-files", "-z", "--", path.name):
         raise ReleaseBlocked("egress-pattern file must not be tracked")
     patterns = [line.strip() for line in path.read_bytes().splitlines()
                 if line.strip() and not line.lstrip().startswith(b"#")]
@@ -108,7 +109,7 @@ def main():
     ap.add_argument("--expected-head", required=True)
     ap.add_argument("--go", action="store_true")
     a = ap.parse_args()
-    root = Path(__file__).resolve().parents[1]
+    root = ROOT
     try:
         out = check_release(root, a.expected_head, publish=a.go)
     except (ReleaseBlocked, OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
