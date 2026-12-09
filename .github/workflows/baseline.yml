@@ -37,7 +37,7 @@ jobs:
           set -euo pipefail
           clean_home="$(mktemp -d)"
           trap 'rm -rf "$clean_home"' EXIT
-          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- env -i HOME="$clean_home" PATH="$PATH" LANG=C.UTF-8 PYTHONPATH="$PWD" UV_OFFLINE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "$PWD/.venv/bin/python" -m pytest rag/tests -q -ra
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- env -i HOME="$clean_home" PATH="$PATH" LANG=C.UTF-8 PYTHONPATH="$PWD" UV_OFFLINE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "$PWD/.venv/bin/python" -m pytest -p rag.ci_guard rag/tests -q -ra -o xfail_strict=true --pan-ci-report "$RUNNER_TEMP/pan-ci-report.json"
       - name: Run existing toy corpus without external network
         shell: bash
         run: |
@@ -47,3 +47,30 @@ jobs:
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- env -i HOME="$clean_home" PATH="$PATH" LANG=C.UTF-8 PYTHONPATH="$PWD" UV_OFFLINE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$PWD/.venv/bin/python" runners/toy.py
       - name: Confirm tracked source unchanged by tests
         run: git diff --exit-code
+      - name: Summarize test evidence
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          from pathlib import Path
+          p = Path(os.environ["RUNNER_TEMP"]) / "pan-ci-report.json"
+          if not p.is_file():
+              print("No test evidence report (execution did not complete).")
+              raise SystemExit(1)
+          r = json.loads(p.read_text())
+          print("### Offline test evidence — Python", r["python"])
+          print("Collected:", r["collected"], "| Outcomes:", r["counts"])
+          print("Observed source files:", len(r["observed_lines"]))
+          print("Observed file/line pairs:", sum(map(len, r["observed_lines"].values())))
+          print("Violations:", r["violations"])
+          print("Line hits are descriptive, not branch coverage; subprocesses are excluded.")
+          PY
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-evidence-py-${{ matrix.python }}
+          path: ${{ runner.temp }}/pan-ci-report.json
+          if-no-files-found: error
+          retention-days: 14

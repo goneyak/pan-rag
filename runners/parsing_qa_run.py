@@ -38,23 +38,42 @@ MARK = {QAVerdict.PASS: "PASS", QAVerdict.FAIL: "FAIL", QAVerdict.NOT_MEASURED: 
 ORDER = [s.value for s in CaseStatus]
 
 
-def _cases_meet_status(status_file: Path | None, required: str) -> tuple[bool, str]:
-    """🔴 **정책은 요구를 말하고 데이터는 실제를 말한다.** 여기가 그 대조다.
-
-    파일을 안 주면 *"검증됐다"* 로 넘기지 않는다 — **모르면 차단**이다.
-    """
-    if status_file is None:
-        return False, "충실도셋 성숙도를 확인할 파일이 없다 (--fidelity-status)"
-    rows = [json.loads(l) for l in status_file.read_text(encoding="utf-8").splitlines()
-            if l.strip()]
-    if not rows:
-        return False, f"{status_file} 가 비었다"
-    need = ORDER.index(required)
-    low = [r.get("id") or r.get("case_id") for r in rows
-           if ORDER.index(r.get("status", "draft")) < need]
-    if low:
-        return False, f"성숙도가 {required} 미만인 문항 {len(low)}건 — {', '.join(map(str, low[:6]))}"
-    return True, f"{len(rows)}건 모두 {required} 이상"
+def _cases_meet_status(status_file: Path | None, required: str, items: list[dict]) -> tuple[bool, str]:
+    """Require one active status for each exact fidelity item, not unrelated rows."""
+    active = ("draft", "reviewed", "approved")
+    if required not in active:
+        raise ValueError("invalid required fidelity case status")
+    ids = [r.get("id") for r in items]
+    if not ids or any(not isinstance(cid, str) or not cid.strip() for cid in ids):
+        return False, "fidelity item IDs missing or invalid"
+    if len(set(ids)) != len(ids):
+        return False, "duplicate fidelity item IDs"
+    if any(not r.get("evidence") for r in items):
+        return False, "fidelity item has no evidence"
+    if status_file is None or not status_file.is_file():
+        return False, "fidelity status file missing"
+    try:
+        rows = [json.loads(l) for l in status_file.read_text(encoding="utf-8").splitlines()
+                if l.strip()]
+        statuses = {}
+        for row in rows:
+            cid = row.get("id") or row.get("case_id")
+            if not isinstance(cid, str) or not cid.strip() or cid in statuses:
+                return False, "missing or duplicate status ID"
+            if row.get("id") and row.get("case_id") and row["id"] != row["case_id"]:
+                return False, "conflicting status ID aliases"
+            status = row.get("status")
+            if status not in ORDER:
+                return False, "unknown fidelity status"
+            statuses[cid] = status
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False, "invalid fidelity status file"
+    if set(statuses) != set(ids):
+        return False, "fidelity item/status population mismatch"
+    if any(statuses[cid] not in active or active.index(statuses[cid]) < active.index(required)
+           for cid in ids):
+        return False, "retired or insufficiently reviewed fidelity cases"
+    return True, f"{len(ids)} active cases meet {required}"
 
 
 def main() -> int:
@@ -72,13 +91,13 @@ def main() -> int:
     a = ap.parse_args()
 
     structural, fidelity, min_case_status = load_qa_policy(a.policy)
-    verified, why_status = _cases_meet_status(a.fidelity_status, min_case_status)
+    items = [json.loads(l) for l in
+             a.fidelity_items.read_text(encoding="utf-8").splitlines() if l.strip()]
+    verified, why_status = _cases_meet_status(a.fidelity_status, min_case_status, items)
     fidelity = type(fidelity)(min_resolved=fidelity.min_resolved,
                               total_expected=fidelity.total_expected,
                               cases_verified=verified)
 
-    items = [json.loads(l) for l in
-             a.fidelity_items.read_text(encoding="utf-8").splitlines() if l.strip()]
     units = load_units(a.parsed)
     report = evaluate_parser_fidelity(items, units, max_ambiguity=a.max_ambiguity)
     verdict, gates = check_parsing_qa(units, report, structural=structural,
