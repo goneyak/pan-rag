@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import sys
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,8 @@ class _Leaf(RetrieverBase):
 def _wrap(spec: PipelineSpec):
     """`wiring.build_retriever` 와 **같은 차례로** 감싼다. 부품 생성은 흉내만 낸다."""
     r = _Leaf({"dense": "dense_exact", "bm25": "bm25", "hybrid": "hybrid_rrf"}[spec.retriever])
+    if spec.retriever == "hybrid":
+        r.dense, r.sparse = _Leaf("dense_exact"), _Leaf("bm25")
     if spec.lane_filter == "exclude":
         r = LaneFilteredRetriever(r, {}, mode="exclude")
     if spec.filter_mode == "hard":
@@ -53,6 +56,7 @@ def _wrap(spec: PipelineSpec):
     if spec.reranker != "none":
         r = RerankedRetriever.__new__(RerankedRetriever)   # __init__ 이 모델을 부른다
         r.base, r.representation = _wrap_inner(spec), "dense"
+        r.reranker = SimpleNamespace(reranker_id=spec.reranker)
     if spec.lane_filter == "soft":
         r = LaneFilteredRetriever(r, {}, mode="soft")
     if spec.filter_mode == "soft":
@@ -68,6 +72,8 @@ def _wrap(spec: PipelineSpec):
 
 def _wrap_inner(spec: PipelineSpec):
     r = _Leaf({"dense": "dense_exact", "bm25": "bm25", "hybrid": "hybrid_rrf"}[spec.retriever])
+    if spec.retriever == "hybrid":
+        r.dense, r.sparse = _Leaf("dense_exact"), _Leaf("bm25")
     if spec.lane_filter == "exclude":
         r = LaneFilteredRetriever(r, {}, mode="exclude")
     if spec.filter_mode == "hard":
@@ -105,7 +111,7 @@ def test_dedup_comes_before_decompose() -> None:
     order = spec.stage_order()
     assert order.index("post:dedup_exact") < order.index("post:decompose")
     chain = chain_of(_wrap(spec))
-    assert chain.index("post:dedup_") < chain.index("post:decompose")
+    assert chain.index("post:dedup_exact") < chain.index("post:decompose")
 
 
 def test_mismatch_is_detected() -> None:

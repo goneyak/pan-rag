@@ -41,10 +41,10 @@ def main() -> None:
     resolved = resolve_recipe(a.recipe, runner="pipe_check",
                               overrides={"index_run": a.index_run}, runtime={})
     spec = resolved.pipeline_for("pipe_check")
+    require_sparse_support(spec, "pipe_check")
     V, meta, by_id, _ = load_index(EDITIONS, resolved)
     SEARCH = resolved.search_config()
-    require_sparse_support(spec, "pipecheck")      # 🔴 연결 안 한 조합은 artifact 오류 전에 선다 (R02)
-    emb = build_embedder(spec)        # 🔴 색인과 같은 모델 (D-051) — recipe 의 embed_model
+    emb = build_embedder(spec) if spec.needs_dense_query() or spec.needs_sparse_query() else None
 
     # 🔴 조립은 **`wiring` 하나**다. 전에는 이 파일이 자기 `build()` 를 따로 갖고 있었다 —
     # 검사용 복사본이 정본과 갈라지면 **검사가 통과해도 아무것도 보증하지 않는다**
@@ -76,6 +76,8 @@ def main() -> None:
             print(f"   파이프 {b[:5]}")
     print(f"\n■ 동일 {same}/{len(cases)} · 다름 {diff}")
     print("  ▲ **같아야 한다.** 다르면 전환하지 않는다 — '더 나아졌다' 도 안 된다")
+    if diff or not cases:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

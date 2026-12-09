@@ -91,6 +91,8 @@ def main() -> None:
     # 🔴 진단할 런이 **쓴 구성** — 해시까지 맞아야 진행한다
     r = resolve_from_run(ROOT / a.run, runner="diag")
     spec, SEARCH = r.pipeline_for("diag"), r.search_config()
+    require_sparse_support(spec, "diag")
+    print("▲ Raw-query ranking diagnostic; not a replay of planner/rewrite decisions.")
     V, meta, by_id, excluded = load_index(EDITIONS, r)
     indexed = indexed_chunks(meta, by_id)
     ex_ids = {e.get("chunk_id") for e in excluded}
@@ -99,7 +101,6 @@ def main() -> None:
     print(f"■ 색인 {V.shape[0]}청크 · 제외 {len(excluded)}건 · 진단 대상 {len(targets)}건\n")
 
     # 🔴 색인과 같은 모델 (D-051) — 런이 쓴 recipe 의 embed_model
-    require_sparse_support(spec, "diag")      # 🔴 연결 안 한 조합은 artifact 오류 전에 선다 (R02)
     emb = build_embedder(spec)
     dense = build_dense(V, meta, by_id, embedder=emb, search_config=SEARCH)   # 참조선도 경계 안이다
 

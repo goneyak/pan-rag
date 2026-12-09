@@ -206,7 +206,7 @@ def build_retriever(spec: PipelineSpec, V, meta, by_id, *, strict: bool = True,
                     population_policy: str = POPULATION_POLICY):
     """스펙 → 조립된 검색기. **순서는 `stage_order()` 와 같다.**
 
-    `strict` 면 리랭커를 못 쓸 때 즉시 죽는다 — 조용히 리랭커 없이 진행하지 않는다.
+    `strict` is retained for caller compatibility; unavailable rerankers always fail.
     "켰는데 결과가 같다" 가 가장 비싼 실패다.
 
     `sparse` 는 `load_sparse()` 가 읽은 learned sparse weights(행 순서 = `meta`).
@@ -274,11 +274,10 @@ def build_retriever(spec: PipelineSpec, V, meta, by_id, *, strict: bool = True,
         cls = registry.get("reranker", spec.reranker)
         cap = cls.capability()
         if not cap["available"]:
-            print(f"🔴 리랭커 {spec.reranker} 를 쓸 수 없다 — {cap['reason']}")
-            if strict:
-                sys.exit(1)
-        else:
-            r = RerankedRetriever(r, cls(), by_id, candidate_k=spec.candidate_k)
+            raise SystemExit(f"🔴 리랭커 {spec.reranker} 를 쓸 수 없다 — {cap['reason']}")
+        if getattr(cls, "reranker_id", None) != spec.reranker:
+            raise ValueError("configured reranker does not match registered component identity")
+        r = RerankedRetriever(r, cls(), by_id, candidate_k=spec.candidate_k)
 
     # ── 여기부터 전부 리랭커 뒤 — 순위를 바꾸는 층 (D-033) ──────────────
     # 🔴 **순서는 `stage_order()` 가 정한다.** 아래 차례가 그것과 어긋나면
@@ -337,8 +336,7 @@ _STAGE_OF = {
     "dense_exact": "retrieve:dense", "bm25": "retrieve:bm25",
     "sparse_vec": "retrieve:sparse_vec",
     # ▲ `hybrid_rrf` 는 여기 없다 — **한 부품이 두 단계**라 `chain_of` 가 구성원을 보고 가른다
-    "reranked": "rerank:",
-    "deduped": "post:dedup_", "decomposed": "post:decompose", "mmr": "post:mmr",
+    "deduped": "post:dedup_exact", "decomposed": "post:decompose", "mmr": "post:mmr",
 }
 
 
@@ -357,8 +355,16 @@ def chain_of(retr) -> list[str]:
             # 🔴 **같은 부품이 dense+BM25 일 수도 dense+learned sparse 일 수도 있다.**
             # `retriever_id` 만 보면 둘이 구분되지 않아 `hybrid_sparse` 를 돌려도
             # 체인이 `retrieve:hybrid` 라 보고하고 **선언과 어긋나 터진다**
-            sub = getattr(getattr(node, "sparse", None), "retriever_id", "bm25")
+            dense_id = getattr(getattr(node, "dense", None), "retriever_id", None)
+            sub = getattr(getattr(node, "sparse", None), "retriever_id", None)
+            if dense_id != "dense_exact" or sub not in ("bm25", "sparse_vec"):
+                raise ValueError("invalid hybrid child component identity")
             out.append("retrieve:hybrid_sparse" if sub == "sparse_vec" else "retrieve:hybrid")
+        elif rid == "reranked":
+            name = getattr(getattr(node, "reranker", None), "reranker_id", None)
+            if not name:
+                raise ValueError("missing reranker component identity")
+            out.append(f"rerank:{name}")
         elif rid == "lane_filtered":
             # `filtered` 와 같은 사정 — exclude 는 리랭커 앞, soft 는 뒤 (D-033)
             out.append("retrieve:lane_exclude" if getattr(node, "mode", None) == "exclude"
@@ -383,9 +389,7 @@ def assert_wiring_matches_spec(spec: PipelineSpec, retr) -> None:
     want = [s for s in spec.stage_order()
             if s.startswith(("retrieve:", "rerank:", "post:"))]
     got = chain_of(retr)
-    # 접두사 비교 — `rerank:bge_…` vs `rerank:` 처럼 이름까지는 안 맞춘다
-    if len(want) != len(got) or not all(w.startswith(g) or g.startswith(w)
-                                        for w, g in zip(want, got)):
+    if want != got:
         raise ValueError(
             "🔴 선언과 조립이 어긋났다 (D-033·D-049)\n"
             f"   선언 `stage_order()` : {want}\n"
@@ -422,8 +426,11 @@ def resolve_recipe(ref: str, *, overrides: dict[str, Any], runtime: dict[str, An
         r = resolve(ref, overrides=overrides, runtime={**runtime, "run_mode": runner})
     except RecipeResolutionError as e:
         raise SystemExit(f"🔴 recipe 해석 실패 — {e}")
-    if r.population_policy == LEXICAL_POPULATION and runner not in ("query", "eval"):
-        raise SystemExit(f"lexical population is not supported by {runner}")
+    from rag.pipeline.support import validate_execution
+    try:
+        validate_execution(r, runner)
+    except ValueError as exc:
+        raise SystemExit(f"unsupported execution configuration: {exc}") from exc
     if runner != "embed" and (r.pipeline.rewrite or r.pipeline.filter_mode != "off"
                               or r.pipeline.decompose or runner in ("answer", "guard")):
         if r.filter_config_digest is None:

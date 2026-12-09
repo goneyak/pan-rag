@@ -281,10 +281,14 @@ class ResolvedRecipe(StrictModel):
 
     def search_config(self) -> dict[str, Any]:
         """질의 임베딩·검색에 넘기는 설정. 전엔 `CONFIG` 리터럴 세 벌이었다."""
-        return {"input_source": EMBED_INPUT_SOURCE,
-                "document_prefix": self.embedding.document_prefix,
-                "query_prefix": self.embedding.query_prefix,
-                "metric": self.index.metric}
+        cfg = {"input_source": EMBED_INPUT_SOURCE,
+               "document_prefix": self.embedding.document_prefix,
+               "query_prefix": self.embedding.query_prefix,
+               "metric": self.index.metric}
+        # Preserve the historical default; nondefault normalization must reach the query adapter.
+        if self.embedding.normalization != "model_native":
+            cfg["normalization"] = self.embedding.normalization
+        return cfg
 
     def embed_config(self, *, batch_size: int) -> dict[str, Any]:
         """색인 빌드의 임베더 설정. `batch_size` 는 **runtime** — 벡터를 안 바꾼다."""

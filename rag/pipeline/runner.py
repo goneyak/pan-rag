@@ -71,6 +71,10 @@ class QueryPipeline:
         빠뜨리면 **런타임에야 터진다.** 기본값 `None` 이라 기존 호출은 그대로 돈다.
         """
         spec.assert_order_valid()          # 🔴 실행 전에 순서를 검사한다
+        if spec.generate and generator is None:
+            raise ValueError("generate=True requires a wired generator")
+        if spec.needs_sparse_query() and embed_query_sparse is None:
+            raise ValueError("learned sparse requires embed_query_sparse callback")
         # 🔴 **검색 설정은 받는다** (P0-2 2e) — 전엔 아래 `search()` 호출에 prefix·metric 이
         # 리터럴로 박혀 있었다(CONFIG 세 벌 중 하나). `ResolvedRecipe.search_config()` 를 넘긴다.
         # 기본값이 없다: 빠뜨리면 여기서 TypeError 로 선다
@@ -173,7 +177,9 @@ class QueryPipeline:
                     f"배선(진입점)을 확인한다")
             with tr.timer(SpanKind.EMBEDDING, "query_sparse") as s:
                 q_sparse = self.embed_query_sparse(q_text)
-                s.attrs = {"tokens": len(q_sparse or {})}
+                if q_sparse is None:
+                    raise ValueError("configured sparse encoder returned no sparse representation")
+                s.attrs = {"tokens": len(q_sparse)}
 
         # 검색 + 리랭킹 + 후처리 — 조립된 검색기가 한 번에 돈다.
         # 🔴 각 층의 내부 기록(`resolved_filters`·`score_breakdown`·`stage_counts`)을
@@ -200,7 +206,7 @@ class QueryPipeline:
         tr.result_ids = [h.chunk_id for h in hits]
         tr.hits = hits                      # 채점·진단이 점수와 판본을 봐야 한다
 
-        if not sp.generate or self.generator is None:
+        if not sp.generate:
             tr.add(SpanKind.LLM, "generate", skipped=True)
             return tr
 

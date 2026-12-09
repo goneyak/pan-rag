@@ -88,7 +88,10 @@ def plan(spec: dict, eds: list[str]) -> list[dict]:
     try:
         pts = points(spec)
         resolved = resolve_points(recipe, pts)
-    except (SweepError, RecipeResolutionError) as e:
+        from rag.pipeline.support import validate_execution
+        for rr in resolved:
+            validate_execution(rr, "exp")
+    except (SweepError, RecipeResolutionError, ValueError) as e:
         raise SystemExit(f"🔴 스윕 정의 거부 — {e}")
     name = spec.get("name") or "sweep"
     rows, seen = [], {}
