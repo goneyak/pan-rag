@@ -61,4 +61,4 @@ Do not change permission simply to make a call succeed. Review endpoint ownershi
 
 ## Release boundary
 
-`release.sh` is an operator-side archive/check tool, not public distribution approval. It requires a local, nonempty egress-pattern file and checks tracked files, generated artifacts and worktree state. Pattern checks are incomplete by nature; review all tracked content and history independently before any sharing. Do not use `--go` without an authorized distribution review. No open-source license has been declared.
+`release.sh` is an operator-side archive/check tool, not public distribution approval. It requires an untracked, non-placeholder local egress-pattern file, a clean worktree and pinned HEAD; it checks every tracked blob and the actual archive in memory. The default creates no distribution file; --go writes an exclusive local ZIP only. See [P15](../knowledge/p15-final-audit.md). Pattern checks are incomplete by nature; review all tracked content and history independently before any sharing. Do not use `--go` without an authorized distribution review. No open-source license has been declared.

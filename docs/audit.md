@@ -17,6 +17,7 @@ The baseline is preserved in [baseline-v0.1.0rc0.json](../knowledge/baseline-v0.
 | P12 | CI quality gates | [Record](../knowledge/p12-ci-test-coverage.md) |
 | P13 | Reproducibility | [Record](../knowledge/p13-reproducibility.md) |
 | P14 | Documentation and executable example | [Record](../knowledge/p14-documentation.md) |
+| P15 | Final audit and release readiness | [Record](../knowledge/p15-final-audit.md) |
 
 ## Dated verified test baseline
 
@@ -26,4 +27,4 @@ The seven skips require local historical corpus/run inputs (six parsing QA, one 
 
 ## Interpretation
 
-The original 858-pass baseline and frozen historical research records are unchanged. The new tests establish specific functional and failure-path contracts, not retrieval performance on real data, clinical/enterprise reliability, or authorization to publish. See the phase documents and corresponding PR comments for precise limits. P15 is the final audit and release-readiness review, not automatically a public release.
+The original 858-pass baseline and frozen historical research records are unchanged. The new tests establish specific functional and failure-path contracts, not retrieval performance on real data, clinical/enterprise reliability, or authorization to publish. See the phase documents and corresponding PR comments for precise limits. See P15 for the final scoped readiness decision; public redistribution is not approved.
