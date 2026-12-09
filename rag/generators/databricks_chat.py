@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from rag import registry
-from rag.guards.transport import require_external, serving_url, open_external
+from rag.guards.transport import EgressDenied, require_external, serving_url, open_external
 from rag.generators.base import AnswerResult, ContextChunk, GeneratorBase
 from rag.generators.prompts import BUILTIN_SYSTEM, BUILTIN_USER, PromptTemplate
 
@@ -168,6 +168,8 @@ class DatabricksChatGenerator(GeneratorBase):
             ans = _content_text((d.get("choices") or [{}])[0].get("message", {})).strip()
             meta["usage"] = d.get("usage", {})
             err = None
+        except EgressDenied:
+            raise
         except urllib.error.HTTPError as e:
             ans, err = "", f"HTTP {e.code}"
         except Exception as e:                                   # noqa: BLE001

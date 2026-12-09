@@ -16,7 +16,7 @@ import json
 import math
 import urllib.error
 import urllib.request
-from rag.guards.transport import open_local
+from rag.guards.transport import EgressDenied, open_local
 from typing import Any
 
 from rag import registry
@@ -118,6 +118,8 @@ class OllamaEmbedder(EmbedderBase):
                 data = json.loads(r.read())
         except urllib.error.HTTPError as e:
             raise EmbedderError(f"HTTP {e.code}") from e
+        except EgressDenied:
+            raise
         except (urllib.error.URLError, OSError, TimeoutError) as e:
             raise EmbedderError("Ollama transport failed") from e
         vecs = data.get("embeddings")
@@ -137,6 +139,8 @@ class OllamaEmbedder(EmbedderBase):
         try:
             with open_local(f"{self.endpoint}/api/tags", timeout=10) as r:
                 models = json.loads(r.read()).get("models", [])
+        except EgressDenied:
+            raise
         except (urllib.error.URLError, OSError, ValueError, TimeoutError):
             return None
         hit = next((m for m in models if m.get("name") == self.model), None) \

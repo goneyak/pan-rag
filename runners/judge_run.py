@@ -105,7 +105,7 @@ def ask(model: str, q: str, expected: str, criteria: str, answer: str,
     `databricks-gpt-oss-120b` 가 **추론에 토큰을 먼저 써서** 판정 JSON 이 잘렸고
     20건 중 13건이 `JSON 없음` 으로 떨어졌다. **judge 품질이 아니라 계측기 절단이다.**
     기본값은 250 으로 둔다 — 기존 런과의 비교를 바꾸지 않는다."""
-    from rag.guards.transport import require_external, serving_url, open_external
+    from rag.guards.transport import EgressDenied, require_external, serving_url, open_external
     gate = require_external(governance, destination="external_llm:judge", query=q,
                             context=[("expected", expected), ("criteria", criteria), ("answer", answer)])
     host, token = auth()
@@ -123,6 +123,8 @@ def ask(model: str, q: str, expected: str, criteria: str, answer: str,
     try:
         with open_external(req, timeout=180) as r:
             txt = content_text((json.load(r).get("choices") or [{}])[0].get("message", {}))
+    except EgressDenied:
+        raise
     except urllib.error.HTTPError as e:
         # 🔴 **본문을 읽는다.** 첫 판이 `HTTP 400` 만 찍어서 원인(temperature 미지원)을
         # 찾는 데 한 번 더 돌려야 했다. 에러는 요약하지 말고 그대로 보여준다
