@@ -13,6 +13,7 @@ import statistics
 import sys
 import urllib.error
 import urllib.request
+from rag.guards.transport import open_local
 from pathlib import Path
 
 from _boot import ROOT                                            # noqa: F401,E402
@@ -36,10 +37,10 @@ def embed(text: str) -> tuple[bool, object]:
         data=json.dumps({"model": MODEL, "input": text, "truncate": False}).encode(),
         headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
+        with open_local(req, timeout=120) as r:
             return True, json.loads(r.read()).get("prompt_eval_count")
     except urllib.error.HTTPError as e:
-        return False, e.read().decode()[:80]
+        return False, f"HTTP {e.code}"
 
 
 # 🔴 `runpy` 를 걷어냈다 `[09-21 audit C1]` — 조립 정본은 `rag/chunkers/build.py`

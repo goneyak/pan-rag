@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from rag import registry
+from rag.guards.transport import cached_model_path
 from rag.rerankers.base import RerankerBase, RerankerError
 
 
@@ -92,7 +93,7 @@ class FlagCrossReranker(RerankerBase):
             # ▲ FlagReranker 는 진행바를 끄는 인자가 **없다**(실측: `silent` 미지원).
             # tqdm 은 stderr 로 가므로 **호출 쪽에서 `2>&1` 을 쓰지 않으면** 리포트가 안 덮인다.
             # 코드로 억지로 막지 않는다 — 막으면 진짜 에러도 같이 사라진다
-            self._model = FlagReranker(self.model_name, use_fp16=self.use_fp16)
+            self._model = FlagReranker(cached_model_path(self.model_name), use_fp16=self.use_fp16)
         return self._model
 
     def score(self, query: str, documents: Sequence[str]) -> list[float]:

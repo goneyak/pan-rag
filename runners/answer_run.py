@@ -129,9 +129,7 @@ def main() -> None:
     tmpl = resolved.prompt_template()
     # 🔴 **생성자 기본값에 기대지 않는다** — temperature·max_tokens 를 전부 넘긴다.
     # 전엔 안 넘겨서 `databricks_chat.py` 기본값이 조용히 정본이었다
-    gen = gen_cls(model=spec.generator_model, max_context_chars=spec.max_context_chars,
-                  prompt=tmpl, temperature=gcfg.temperature, max_tokens=gcfg.max_tokens,
-                  timeout=GENERATOR_TIMEOUT)
+
 
     # 🔴 §11 반출 관문이 읽는다. **없으면 관문이 생성을 막는다** — 그게 맞다.
     # 여기서 기본값을 만들어 끼우지 않는다: 선언은 코퍼스가 하고 kit 은 집행한다(§0)
@@ -143,6 +141,10 @@ def main() -> None:
     else:
         print("  ▲ **거버넌스 선언이 없다** — corpus/snapshot.json 이 없어서 "
               "§11 반출 관문이 생성을 막는다. `./run.sh snapshot` 을 먼저 돌린다")
+
+    gen = gen_cls(model=spec.generator_model, max_context_chars=spec.max_context_chars,
+                  prompt=tmpl, temperature=gcfg.temperature, max_tokens=gcfg.max_tokens,
+                  timeout=GENERATOR_TIMEOUT, governance=gov)
 
     pipe = QueryPipeline(spec, root=ROOT, planner=build_planner(resolved), build_retriever=lambda _s: retr,
                          embed_query=lambda q: emb.embed_query(q, SEARCH),

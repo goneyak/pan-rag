@@ -28,6 +28,7 @@ from __future__ import annotations
 from typing import Any
 
 from rag import registry
+from rag.guards.transport import cached_model_path
 from rag.embedders.base import EmbedderBase, EmbedderError
 from rag.embedders.capability import Representation, RuntimeCapability
 from rag.schema.embedding import EmbeddingResult
@@ -163,5 +164,5 @@ class FlagEmbedder(EmbedderBase):
         except ImportError as e:
             raise EmbedderError(
                 f"FlagEmbedding 이 없다 — `uv sync --extra ml`. ({e})") from e
-        self._model = BGEM3FlagModel(self.model_name, use_fp16=self.use_fp16)
+        self._model = BGEM3FlagModel(cached_model_path(self.model_name), use_fp16=self.use_fp16)
         return self._model

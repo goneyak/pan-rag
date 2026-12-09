@@ -17,6 +17,7 @@ import json
 import re
 import urllib.error
 import urllib.request
+from rag.guards.transport import open_local
 from typing import Any, Sequence
 
 from rag import registry
@@ -49,7 +50,7 @@ class LlmPointwiseReranker(RerankerBase):
     @classmethod
     def capability(cls) -> dict[str, Any]:
         try:
-            with urllib.request.urlopen("http://localhost:11434/api/tags", timeout=3) as r:
+            with open_local("http://localhost:11434/api/tags", timeout=3) as r:
                 json.load(r)
         except Exception as exc:
             return {"available": False, "reason": f"Ollama 에 못 닿는다: {exc}"}
@@ -65,10 +66,10 @@ class LlmPointwiseReranker(RerankerBase):
         req = urllib.request.Request(f"{self.host}/api/generate", data=body,
                                      headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with open_local(req, timeout=self.timeout) as r:
                 txt = json.load(r).get("response", "")
         except (urllib.error.URLError, TimeoutError) as exc:
-            raise RerankerError(f"Ollama 호출 실패: {exc}") from exc
+            raise RerankerError("Ollama transport failed") from exc
 
         m = re.search(r"\d+", txt)
         if not m:

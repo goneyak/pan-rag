@@ -125,6 +125,7 @@ def main() -> int:
     ap.add_argument("--dbx-volume", default=None, help="UC 볼륨 경로 /Volumes/<c>/<s>/<v>")
     ap.add_argument("--dbx-warehouse", default=None, help="SQL warehouse id")
     ap.add_argument("--dbx-profile", default=None, help="~/.databrickscfg 프로필")
+    ap.add_argument("--egress-governance", default=None, help="explicit Governance JSON for external parsing")
     ap.add_argument("--vendor", default="corpus/vendor",
                     help="공급자 원본(ai_parse JSON)을 남길 곳 — 계약 변환에서 잃은 것을 되짚는 자리")
     a = ap.parse_args()
@@ -206,7 +207,14 @@ def main() -> int:
                   f"{' parser=' + existing.parser_id if existing else ' 파일'} 을 다시 만든다")
 
         try:
-            got = run_chain(doc, src, [(n, registry.get("parser", n)()) for n in names])
+            from rag.guards.transport import load_governance, EgressDenied
+            chain = [(n, registry.get("parser", n)(governance=load_governance(a.egress_governance))
+                      if n == "databricks" else registry.get("parser", n)()) for n in names]
+            got = run_chain(doc, src, chain)
+        except EgressDenied as ex:
+            print(f"  ✗ external parsing blocked: {ex}")
+            rc = 1
+            continue
         except ChainExhausted as ex:
             for n, err in ex.errors:
                 print(f"  ✗ {src.name}  parser={n}  실패 — {err}")

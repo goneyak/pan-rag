@@ -63,8 +63,8 @@ def check_egress(query: str,
                  "나가는 분량(청크·문자)"],
         not_checked=[
             "🔴 개인정보·계정·키 탐지 — 탐지기가 없다. **없는 것이 아니라 안 본 것이다**",
-            "🔴 리랭커(§9) 반출 — 같은 성질인데 아직 이 관문을 안 걸었다",
-            "🔴 임베딩 단계 반출 — 외부 임베딩 API 를 쓰면 색인 시점에 이미 나간다",
+            "리랭커 — 이 판정은 별도 로컬 transport 경계를 인증하지 않는다",
+            "임베딩 — 이 판정은 별도 로컬 transport 경계를 인증하지 않는다",
             "재식별 위험 · 목적 외 사용 — 사람이 판단할 자리다",
         ])
 
@@ -104,12 +104,12 @@ def check_egress(query: str,
     })
 
     # 계약이 깨진 스냅샷 — 값이 아예 없으면 선언이 없는 것과 같다
-    if allowed is None or sens is None:
+    if type(allowed) is not bool or sens not in ("public", "internal", "confidential"):
         r.verdict = Verdict.BLOCK
         r.findings.append(Finding(
             rule="declaration_incomplete", verdict=Verdict.BLOCK, where="context",
-            detail="거버넌스에 sensitivity 또는 external_llm_allowed 가 없다",
-            evidence=f"sensitivity={sens} · external_llm_allowed={allowed}"))
+            detail="거버넌스 sensitivity 또는 external_llm_allowed 값이 유효하지 않다",
+            evidence="invalid governance fields"))
         return r
 
     # ── ② 허용하지 않기로 했으면 막는다 ─────────────────────────────────
@@ -129,7 +129,7 @@ def check_egress(query: str,
         r.verdict = Verdict.WARN
         r.findings.append(Finding(
             rule="confidential_egress", verdict=Verdict.WARN, where="context",
-            detail=(f"고객사 문서 {len(context)}청크 · {chars:,}자가 {destination} 로 나갔다. "
+            detail=("고객사 문서의 외부 전송이 승인되었다 (전송 성공 여부는 별도). "
                     f"허용 근거: {_preview(stmt, 120)}"),
             evidence=f"{getattr(governance, 'decided_by', '?')} · "
                      f"{getattr(governance, 'decided_at', '?')}"))

@@ -24,12 +24,15 @@
 from __future__ import annotations
 
 import json
+import io
+import hashlib
 import time
 from pathlib import Path
 
 from databricks.sdk import WorkspaceClient
 
 from rag import registry
+from rag.guards.transport import require_external, EgressDenied
 from rag.parsers.base import ParserBase
 from rag.parsers.dbx_json import DatabricksJsonParser, coordinate_space_for
 from rag.schema.document import ParsedArtifact, ParserStatus, RawDocument
@@ -46,6 +49,9 @@ class DatabricksParser(ParserBase):
     parser_id = "databricks/ai_parse_document"
     parser_version = "1"
 
+    def __init__(self, governance=None):
+        self.governance = governance
+
     def can_parse(self, doc: RawDocument) -> bool:
         # 설정이 없으면 **맡지 않는다.** 맡고 나서 실패하면 다른 파서 차례를 가로챈 것이 된다
         if not (doc.metadata.get("dbx_volume") and doc.metadata.get("dbx_warehouse")):
@@ -54,21 +60,26 @@ class DatabricksParser(ParserBase):
 
     def parse(self, doc: RawDocument, path: Path) -> ParsedArtifact:
         pid = self.parsed_id(doc)
+        # Check before reading/uploading source or constructing the SDK client.
+        require_external(self.governance, destination="external_llm:parsing")
+        raw_bytes = path.read_bytes()
+        if "sha256:" + hashlib.sha256(raw_bytes).hexdigest() != doc.content_hash:
+            raise EgressDenied("parser source bytes differ from declared document")
         m = doc.metadata
         volume = str(m["dbx_volume"]).rstrip("/")
         remote = f"{volume}/{path.name}"
         try:
             w = (WorkspaceClient(profile=m["dbx_profile"]) if m.get("dbx_profile")
                  else WorkspaceClient())
-            with open(path, "rb") as f:
-                w.files.upload(remote, f, overwrite=True)
+            with io.BytesIO(raw_bytes) as f:
+                w.files.upload(remote, f, overwrite=False)
             raw = self._run_sql(w, remote, str(m["dbx_warehouse"]),
                                 int(m.get("dbx_timeout_s") or 900))
         except Exception as e:      # noqa: BLE001  — 원문을 그대로 남긴다. 요약하면 진단이 지워진다
             return ParsedArtifact(parsed_id=pid, document_id=doc.document_id,
                                   parser_id=self.parser_id, parser_version=self.parser_version,
                                   status=ParserStatus.FAILED,
-                                  error=f"{type(e).__name__}: {e}")
+                                  error=f"{type(e).__name__}: external parsing failed")
 
         # 벤더 원본을 **그대로 남긴다** — 계약 변환에서 뭔가 잃으면 여기로 돌아온다
         vendor = m.get("dbx_vendor_out")

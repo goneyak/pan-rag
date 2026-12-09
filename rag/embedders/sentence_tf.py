@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from rag import registry
+from rag.guards.transport import cached_model_path
 from rag.embedders.base import EmbedderBase, EmbedderError
 from rag.embedders.capability import Representation, RuntimeCapability
 from rag.schema.embedding import EmbeddingResult
@@ -50,7 +51,9 @@ class SentenceTransformersEmbedder(EmbedderBase):
                  trust_remote_code: bool = False) -> None:
         self.model_name = model
         self.device = device
-        self.trust_remote_code = trust_remote_code
+        if trust_remote_code:
+            raise ValueError("remote model code is not permitted")
+        self.trust_remote_code = False
         self._model = None
 
     # ── 공개 ────────────────────────────────────────────────────────────
@@ -110,8 +113,8 @@ class SentenceTransformersEmbedder(EmbedderBase):
             raise EmbedderError(
                 f"sentence-transformers 가 없다 — `uv run --with sentence-transformers`. ({e})"
             ) from e
-        self._model = SentenceTransformer(self.model_name, device=self.device,
-                                          trust_remote_code=self.trust_remote_code)
+        self._model = SentenceTransformer(cached_model_path(self.model_name), device=self.device,
+                                          trust_remote_code=False, local_files_only=True)
         return self._model
 
     def _check_limits(self, m, chunks, texts, config) -> None:
