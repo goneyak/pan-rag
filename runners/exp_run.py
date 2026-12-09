@@ -247,7 +247,9 @@ def execute(rows: list[dict], eds: list[str], meta: dict, recipe: str,
 
     # ⑤ **Store 를 마지막에 한 번 갱신한다** — 잊을 수 없게 여기서 부른다
     print("  ── Store 갱신 ──")
-    subprocess.run(UV + ["python", "runners/exp_store.py", "--build"], cwd=ROOT)
+    store = subprocess.run(UV + ["python", "runners/exp_store.py", "--build"], cwd=ROOT)
+    if bad or store.returncode:
+        raise SystemExit(1)
 
 
 def main() -> None:

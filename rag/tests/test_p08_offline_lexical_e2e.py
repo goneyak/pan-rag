@@ -152,3 +152,29 @@ def test_duplicate_document_request_fails(corpus):
     recipe, _, _, eval_run = corpus
     with pytest.raises(RuntimeError, match="unique"):
         eval_run.load_retrieval_population(["orchard", "orchard"], resolve(recipe))
+
+
+
+def test_repeat_offline_eval_sealed_identity(corpus, tmp_path, monkeypatch):
+    from rag.contract.run_evidence import read_evaluation, require_comparable
+    recipe, gold, _, evaluation = corpus
+    def execute(path):
+        monkeypatch.setattr(sys, "argv", ["eval_run.py", "--recipe", str(recipe),
+                            "--golden", str(gold), "--min-status", "approved", "--out", str(path)])
+        evaluation.main()
+        return read_evaluation(path)
+    a, b = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    ra, sa = execute(a)
+    rb, sb = execute(b)
+    assert a.read_bytes() == b.read_bytes() and ra == rb
+    require_comparable(sa, sb, same_recipe=True)
+    before = (a.read_bytes(), (tmp_path / "a.jsonl.spec.json").read_bytes())
+    with pytest.raises(FileExistsError, match="no append"):
+        execute(a)
+    assert before == (a.read_bytes(), (tmp_path / "a.jsonl.spec.json").read_bytes())
+    records = [json.loads(line) for line in gold.read_text().splitlines()]
+    records[0]["query"] += " changed"
+    gold.write_text("".join(json.dumps(row)+"\n" for row in records))
+    _, changed = execute(tmp_path / "c.jsonl")
+    with pytest.raises(ValueError, match="golden_sha256"):
+        require_comparable(sa, changed)

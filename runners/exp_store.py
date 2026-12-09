@@ -195,7 +195,7 @@ def main() -> None:
     ap.add_argument("--board", action="store_true", help="리더보드 (구성 확정 eval 런만)")
     a = ap.parse_args()
 
-    recs = build() if a.build else load()
+    recs = build() if a.build else ([scan_one(p) for p in sorted(LAB.glob("runs.*.jsonl"))] if a.board else load())
     if a.build:
         print(f"✅ 생성 — {OUT.relative_to(ROOT)} · {len(recs)}판\n")
     if a.kind:

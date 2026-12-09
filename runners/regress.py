@@ -89,6 +89,10 @@ def main() -> None:
     print(f"■ 기준선 `{b_label}`" + (f" — {base['note']}" if base.get("note") else ""))
     print(f"■ 대상   `{c_label}`  ({a.run})")
     from rag.contract.run_evidence import require_comparable
+    source = Path(base["source"])
+    old_cases, old_spec = load_run(source if source.is_absolute() else ROOT / source)
+    if old_cases != base["cases"] or old_spec != base["spec"]:
+        raise ValueError("baseline no longer matches its sealed source")
     require_comparable(base["spec"], spec, same_recipe=True)
     if set(base["cases"]) != set(cur) or not cur:
         raise ValueError("regression requires identical nonempty cohorts")

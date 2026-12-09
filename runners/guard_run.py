@@ -43,14 +43,14 @@ def main() -> None:
     ap.add_argument("--out", default="runs/runs.guard.jsonl")
     a = ap.parse_args()
 
-    cases = {c.case_id: c for c in
-             load_selected_golden(golden_selection_from_args(a)).cases}
+    loaded = load_selected_golden(golden_selection_from_args(a))
+    cases = {c.case_id: c for c in loaded.cases}
     ans = {r["case_id"]: r for r in map(json.loads,
            (ROOT / a.answers).read_text().splitlines()) if r}
     jud = {r["case_id"]: r for r in map(json.loads,
            (ROOT / a.judge).read_text().splitlines()) if r} if a.judge and (ROOT / a.judge).exists() else {}
     rr = resolve_from_run(ROOT / a.answers, runner="guard", recipe=a.recipe)
-    _, _, by_id, _ = load_index(EDITIONS, rr)
+    V, meta, by_id, _ = load_index(EDITIONS, rr)
     # 🔴 **질의가 요구한 축 값**을 검색 때와 **같은 규칙으로** 뽑는다 — 다른 규칙을 쓰면
     # "검색은 4판본을 찾았는데 완전성은 3판본을 기대" 같은 어긋남이 조용히 생긴다.
     # 규칙 파일도 recipe 의 `filter_config` 다 (전엔 경로 리터럴)
@@ -60,7 +60,18 @@ def main() -> None:
     side = Path(str(ROOT / a.answers) + ".resolved.json")
     sealed = side.is_file() and "_run_evidence" in json.loads(side.read_text())
     if sealed:
-        ans, _ = read_run(ROOT / a.answers, suffix=".resolved.json")
+        ans, evidence = read_run(ROOT / a.answers, suffix=".resolved.json")
+        from rag.contract.run_evidence import inputs_record, models_digest
+        from rag.indexes.population import indexed_chunks
+        requested = evidence["_requested_cases"]
+        if (loaded.golden_sha256 != evidence["_golden_sha256"]
+                or any(cid not in cases for cid in requested)
+                or models_digest([cases[cid] for cid in requested]) != evidence["_selected_cases_sha256"]
+                or inputs_record(indexed_chunks(meta, by_id), V, meta) != evidence["_inputs"]):
+            raise ValueError("answer replay input drift")
+        if set(ans) | set(evidence["_blocked_cases"]) != set(requested):
+            raise ValueError("answer case inventory mismatch")
+        print("Verified delivered body/rank replay; injection preflight remains approximate")
     else:
         print("WARNING: legacy answer context replay is approximate; not certified")
     rows, tally = [], collections.Counter()

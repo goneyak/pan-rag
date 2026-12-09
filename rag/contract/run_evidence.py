@@ -151,6 +151,8 @@ def require_comparable(a, b, *, same_recipe=False):
     mismatch = sorted(k for k in ka if ka[k] != kb[k])
     if mismatch:
         raise ValueError("incompatible comparison inputs: " + ", ".join(mismatch))
+    if not a.get("_resolved", {}).get("retrieval_hash") or not b.get("_resolved", {}).get("retrieval_hash"):
+        raise ValueError("retrieval identity missing")
     if same_recipe and (a.get("_resolved", {}).get("retrieval_hash") != b.get("_resolved", {}).get("retrieval_hash")
                         or not a.get("_resolved", {}).get("retrieval_hash")):
         raise ValueError("retrieval configuration differs; not a same-recipe regression")
@@ -163,14 +165,18 @@ def validate_eval_rows(rows, side):
         raise ValueError("empty evaluation cohort")
     cases = [CaseResult.model_validate(r) for r in rows.values()]
     for c in cases:
-        if c.status not in ("pass", "fail"):
-            raise ValueError("unscored evaluation case")
+        if c.status not in ("pass", "fail", "skipped"):
+            raise ValueError("unknown evaluation case status")
+        if (c.status == "skipped") != (c.gold_count == 0):
+            raise ValueError("invalid unscored evaluation case")
         if c.evaluator_version != key["evaluator_version"] or c.population_policy != key["population_policy"]:
             raise ValueError("evaluation row identity disagrees with sidecar")
         if c.candidate_ids_sha256 != side["_candidate_population"]["candidate_ids_sha256"]:
             raise ValueError("evaluation row population disagrees with sidecar")
         if any(not np.isfinite(v) or v < 0 or v > 1 for v in c.recall_at.values()):
             raise ValueError("invalid recall value")
+    if not any(c.status != "skipped" for c in cases):
+        raise ValueError("no scorable retrieval cases")
     if RunResult(cases=cases, top_k=key["top_k"]).summary() != side.get("_metrics"):
         raise ValueError("evaluation metrics disagree with rows")
     return cases

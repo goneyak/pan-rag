@@ -117,7 +117,14 @@ def main() -> None:
     print("Retrieval hashes:", sa["_resolved"]["retrieval_hash"], sb["_resolved"]["retrieval_hash"])
     if sa.get("_runtime_evidence") != sb.get("_runtime_evidence"):
         print("WARNING: runtime evidence differs; differences are not attributable to one axis")
-    common = sorted(set(A) & set(B))
+    skipped_a = {cid for cid,row in A.items() if row["status"] == "skipped"}
+    skipped_b = {cid for cid,row in B.items() if row["status"] == "skipped"}
+    if skipped_a != skipped_b:
+        raise ValueError("unscored cohort differs")
+    common = sorted(set(A) - skipped_a)
+    if not common:
+        raise ValueError("no scorable paired cases")
+    print(f"Unscored no-evidence cases excluded from paired statistics: {len(skipped_a)}")
     only_a, only_b = sorted(set(A) - set(B)), sorted(set(B) - set(A))
 
     print("=" * 78)
