@@ -51,6 +51,7 @@ from chunk_probe import probe                                   # noqa: E402
 
 from rag.embedders import (CachedEmbedder, EmbedderError,   # noqa: E402
                            VectorCache)
+from rag.indexes.artifact import FORMAT, stage_artifact
 from rag.indexes import MemoryDenseIndex                    # noqa: E402
 from rag.representations import (RulesEligibility, build_candidates,   # noqa: E402
                                  raw_representation)
@@ -302,7 +303,21 @@ def _save(V, results, sparse, decisions, chunks_by_id, counts, *,
     """artifact 저장. **게이트를 통과한 뒤에만 부른다.**"""
     run = resolved.index_run
     out = ROOT / "index" / f"{run}-{doc}"
-    out.mkdir(parents=True, exist_ok=True)
+    require_sparse = "sparse" in resolved.embedding.representations
+    if sparse is not None and len(sparse) != len(results):
+        raise ValueError("sparse row count disagrees with embedding results")
+    with stage_artifact(out, require_sparse=require_sparse) as staging:
+        _write_artifact(staging, V, results, sparse, decisions, chunks_by_id, counts,
+                        resolved=resolved, doc=doc)
+    if cache is not None:
+        print("\n" + cache.report())
+    print(f"\n  ✅ 저장 — {out.relative_to(ROOT)} ({len(results)} rows; sealed)")
+    return 0
+
+
+def _write_artifact(out, V, results, sparse, decisions, chunks_by_id, counts, *,
+                    resolved, doc):
+    run = resolved.index_run
     np.save(out / "embeddings.npy", V)
     with (out / "embedding_results.jsonl").open("w") as f:
         for i, r in enumerate(results):
@@ -364,23 +379,11 @@ def _save(V, results, sparse, decisions, chunks_by_id, counts, *,
     # 🔴 **이 색인을 만든 구성 전체** (P0-2 2e) — 전엔 청커 축·모델·prefix·한도가 어디에도
     # 없어서 *"이 색인이 어떤 구성으로 만들어졌나"* 를 청크를 재생성해 input_hash 로 **역추적**
     # 해야 했다(2b). 이제 설정 수준 출처(resolved_hash)와 내용 수준 대조(input_hash)가 둘 다 있다
+    prov["artifact_format"] = FORMAT
     prov["build"] = resolved.to_artifact()
     (out / "provenance.json").write_text(json.dumps(prov, ensure_ascii=False, indent=2),
                                          encoding="utf-8")
 
-    if cache is not None:
-        print("\n" + cache.report())
-    print(f"\n  ✅ 저장 — {out.relative_to(ROOT)}")
-    print(f"     embeddings.npy            {V.nbytes / 1024:.0f}KB")
-    print(f"     embedding_results.jsonl   {len(results)}행")
-    print(f"     excluded.jsonl            {len(rejected)}행  ← **backend 거부**. 채점의 not_in_index 에 쓴다")
-    print(f"     index_accounting.json     회계 (P0-1)")
-    print(f"     provenance.json           스냅샷 {prov['source_snapshot_id'] or '**없다**'}")
-    if sparse is not None:
-        nz = [len(w) for w in sparse]
-        print(f"     sparse_weights.jsonl      {len(sparse)}행 · 비영 토큰 "
-              f"min {min(nz)} · 중앙 {sorted(nz)[len(nz)//2]} · max {max(nz)}")
-    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -419,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     # 🔴 **frozen 기준선을 덮지 않는다** — 그 접두어·문서의 artifact 가 이미 있으면 선다.
     # 다시 빌드하려면 새 접두어(`--index-run`)로 만들고 대조한다
     out = ROOT / "index" / f"{resolved.index_run}-{doc}"
-    if (out / "embedding_results.jsonl").exists() and not a.plan_only:
+    if (out.exists() or out.is_symlink()) and not a.plan_only:
         print(f"🔴 {out.relative_to(ROOT)} 가 이미 있다 — 덮어쓰지 않는다. "
               f"새 접두어를 `--index-run` 으로 준다", file=sys.stderr)
         return 2

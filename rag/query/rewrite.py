@@ -85,10 +85,11 @@ class QueryRewriter:
                     self.synonyms.setdefault(a, []).extend([k] + [x for x in alts if x != a])
 
     @classmethod
-    def load(cls, path: str | Path) -> "QueryRewriter":
+    def load(cls, path: str | Path, *, expected_digest: str | None = None) -> "QueryRewriter":
         """설정에 `rewrite` 섹션이 없으면 **빈 재작성기**다 — 그게 정상이고 아무것도 안 한다."""
         import yaml          # 지연 import — 설정을 읽을 때만 필요하다 (D-036)
-        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        from rag.query.policy import read_policy
+        raw = yaml.safe_load(read_policy(path, expected_digest)) or {}
         syn = raw.get("synonyms") or {}
         return cls(raw.get("rewrite", []) or [], synonyms=syn,
                    bidirectional=bool(raw.get("synonyms_bidirectional", True)))

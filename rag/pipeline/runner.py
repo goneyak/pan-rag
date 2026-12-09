@@ -107,7 +107,8 @@ class QueryPipeline:
             return q
         if self._rewriter is None:
             from rag.query import QueryRewriter
-            self._rewriter = QueryRewriter.load(self.root / self.spec.filter_config)
+            self._rewriter = QueryRewriter.load(self.root / self.spec.filter_config,
+                                                  expected_digest=self.spec._filter_config_digest)
         with tr.timer(SpanKind.QUERY, "rewrite") as s:
             rw = self._rewriter.rewrite(q)
             s.attrs = {"steps": [st.rule for st in rw.steps], "changed": rw.changed}
@@ -274,7 +275,8 @@ class QueryPipeline:
         from rag.guards import check_completeness
         from rag.query import FilterResolver
         if self._resolver is None:
-            self._resolver = FilterResolver.load(self.root / self.spec.filter_config)
+            self._resolver = FilterResolver.load(self.root / self.spec.filter_config,
+                                                  expected_digest=self.spec._filter_config_digest)
         # 🔴 **축 이름을 박지 않는다** `[2026-09-17]`. 전에는 `f.axis == "edition"` 과
         # `chunk.edition` 을 직접 읽어서, 축이 `edition` 이 아닌 코퍼스에서는 `required` 가
         # **항상 비고 관문이 조용히 건너뛰었다** — 그리고 그 사실이 *"질의가 단일 항목"* 으로

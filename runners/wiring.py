@@ -150,7 +150,8 @@ def build_planner(resolved):
     from rag.query.planner import CapabilityPlanner
     if getattr(resolved, "planner", None) is None:
         return CapabilityPlanner([])
-    return CapabilityPlanner.load(ROOT / resolved.planner.policy)
+    return CapabilityPlanner.load(ROOT / resolved.planner.policy,
+                                  expected_digest=resolved.planner.policy_digest)
 
 
 def _dense(V, meta, by_id):
@@ -237,7 +238,7 @@ def build_retriever(spec: PipelineSpec, V, meta, by_id, *, strict: bool = True,
 
     def _filter(x):
         from rag.query import FilterResolver
-        return FilteredRetriever(x, FilterResolver.load(ROOT / spec.filter_config), by_id,
+        return FilteredRetriever(x, FilterResolver.load(ROOT / spec.filter_config, expected_digest=spec._filter_config_digest), by_id,
                                  mode=spec.filter_mode, soft_penalty=spec.soft_penalty,
                                  overfetch=spec.filter_overfetch)
 
@@ -282,7 +283,7 @@ def build_retriever(spec: PipelineSpec, V, meta, by_id, *, strict: bool = True,
 
     if spec.decompose:
         from rag.query import FilterResolver
-        r = DecomposedRetriever(r, FilterResolver.load(ROOT / spec.filter_config), by_id,
+        r = DecomposedRetriever(r, FilterResolver.load(ROOT / spec.filter_config, expected_digest=spec._filter_config_digest), by_id,
                                 per_value_k=spec.per_value_k or None,
                                 # 리랭커 뒤라 후보 풀이 이미 top_k 로 좁다. 넉넉히 받는다
                                 fetch=spec.candidate_k)
@@ -409,6 +410,10 @@ def resolve_recipe(ref: str, *, overrides: dict[str, Any], runtime: dict[str, An
         r = resolve(ref, overrides=overrides, runtime={**runtime, "run_mode": runner})
     except RecipeResolutionError as e:
         raise SystemExit(f"🔴 recipe 해석 실패 — {e}")
+    if runner != "embed" and (r.pipeline.rewrite or r.pipeline.filter_mode != "off"
+                              or r.pipeline.decompose or runner in ("answer", "guard")):
+        if r.filter_config_digest is None:
+            raise SystemExit(f"required filter configuration missing: {r.pipeline.filter_config}")
     print(f"■ recipe — {r.recipe_id} · resolved {r.resolved_hash[:12]}"
           f" · retrieval {r.retrieval_hash[:12]} · override {r.overrides or '없음'}")
     return r
@@ -447,6 +452,11 @@ def resolve_from_run(run_path, *, runner: str, recipe: str | None = None):
                        runtime={"diagnosed_run": str(run_path), "config_source": "run_record"},
                        runner=runner)
     if r.resolved_hash != rec.get("resolved_hash"):
+        if "identity_scheme" not in rec and r.legacy_resolved_hash == rec.get("resolved_hash"):
+            import warnings
+            warnings.warn("historical identity lacks filter content digest; replay is not certified",
+                          RuntimeWarning, stacklevel=2)
+            return r
         raise SystemExit(
             f"🔴 런이 쓴 구성을 재현하지 못했다 — 기록 {str(rec.get('resolved_hash'))[:12]} ≠ "
             f"지금 {r.resolved_hash[:12]}. recipe `{rec['recipe_id']}` 가 그 뒤에 바뀌었다")

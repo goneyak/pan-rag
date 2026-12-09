@@ -82,16 +82,17 @@ class CapabilityPlanner:
         self._compiled = [(r, re.compile(r.pattern)) for r in self.rules]
 
     @classmethod
-    def load(cls, path: Path) -> CapabilityPlanner:
+    def load(cls, path: Path, *, expected_digest: str | None = None) -> CapabilityPlanner:
         """코퍼스 선언(`capability_rules:` 목록을 가진 YAML)을 읽는다.
 
         ▲ **파일이 없으면 규칙 0 — 선다가 아니다.** 규칙 없음은 "지금과 같게 돈다" 이고, 그 사실은 plan 의
         `decided_by="no_rules"` 로 **매 질의마다 남는다**(조용히 지나가지 않는다). 파일이 있는데 키가 틀리면 선다.
         """
-        if not path.exists():
+        if expected_digest is None and not path.exists():
             return cls([])
         import yaml
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        from rag.query.policy import read_policy
+        data = yaml.safe_load(read_policy(path, expected_digest)) or {}
         if not isinstance(data, dict) or "capability_rules" not in data:
             raise ValueError(f"{path}: `capability_rules:` 목록이 없다")
         return cls([CapabilityRule(**r) for r in (data["capability_rules"] or [])])
