@@ -111,14 +111,14 @@ def main() -> None:
 
     # 🔴 청커 축도 recipe 에서 — `load_index` 가 청크를 **재생성**해 본문을 붙이고
     # `input_hash` 로 artifact 와 대조한다(2b). env 를 안 읽는다
+    require_sparse_support(spec, "answer")
     V, meta, by_id, _ = load_index(EDITIONS, resolved)
     SEARCH = resolved.search_config()
     print(f"■ 색인 — {resolved.index_run} · 표청커 {spec.table_chunker}"
           f" · 반복헤더 {spec.repeat_header} · {V.shape[0]}청크")
 
     # 🔴 색인과 같은 모델 (D-051) — recipe 의 embed_model
-    require_sparse_support(spec, "answer")      # 🔴 연결 안 한 조합은 artifact 오류 전에 선다 (R02)
-    emb = build_embedder(spec)
+    emb = build_embedder(spec) if spec.needs_dense_query() or spec.needs_sparse_query() else None
     retr = build_retriever(spec, V, meta, by_id, embedder=emb, search_config=SEARCH)
 
     gen_cls = registry.get("generator", gcfg.generator)

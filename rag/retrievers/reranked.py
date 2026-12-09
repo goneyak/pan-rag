@@ -17,6 +17,7 @@ gold 15/17 이 dense 전체 top-70 안이라 **100** 을 기본값으로 둔다.
 from __future__ import annotations
 
 from typing import Any
+import math
 
 from rag.retrievers.base import RetrieverBase
 from rag.schema.retrieval import RetrievalHit, RetrievalResult
@@ -63,6 +64,8 @@ class RerankedRetriever(RetrieverBase):
             raise ValueError(f"본문이 없는 후보 {len(missing)}건: {missing[:3]}")
         docs = [self.chunks[h.chunk_id].content for h in cand.hits]
         scores = self.reranker.score(qt, docs)
+        if len(scores) != len(docs) or any(not math.isfinite(float(s)) for s in scores):
+            raise ValueError("reranker must return one finite score per candidate")
 
         order = sorted(range(len(cand.hits)), key=lambda i: -scores[i])[:int(top_k)]
         hits = []
