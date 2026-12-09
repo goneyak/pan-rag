@@ -150,12 +150,8 @@ def build_planner(resolved):
     from rag.query.planner import CapabilityPlanner
     if getattr(resolved, "planner", None) is None:
         return CapabilityPlanner([])
-    import hashlib
-    path = ROOT / resolved.planner.policy
-    actual = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
-    if actual != resolved.planner.policy_digest:
-        raise ValueError("planner policy changed after resolution")
-    return CapabilityPlanner.load(path)
+    return CapabilityPlanner.load(ROOT / resolved.planner.policy,
+                                  expected_digest=resolved.planner.policy_digest)
 
 
 def _dense(V, meta, by_id):
@@ -242,7 +238,7 @@ def build_retriever(spec: PipelineSpec, V, meta, by_id, *, strict: bool = True,
 
     def _filter(x):
         from rag.query import FilterResolver
-        return FilteredRetriever(x, FilterResolver.load(ROOT / spec.filter_config), by_id,
+        return FilteredRetriever(x, FilterResolver.load(ROOT / spec.filter_config, expected_digest=spec._filter_config_digest), by_id,
                                  mode=spec.filter_mode, soft_penalty=spec.soft_penalty,
                                  overfetch=spec.filter_overfetch)
 
@@ -287,7 +283,7 @@ def build_retriever(spec: PipelineSpec, V, meta, by_id, *, strict: bool = True,
 
     if spec.decompose:
         from rag.query import FilterResolver
-        r = DecomposedRetriever(r, FilterResolver.load(ROOT / spec.filter_config), by_id,
+        r = DecomposedRetriever(r, FilterResolver.load(ROOT / spec.filter_config, expected_digest=spec._filter_config_digest), by_id,
                                 per_value_k=spec.per_value_k or None,
                                 # 리랭커 뒤라 후보 풀이 이미 top_k 로 좁다. 넉넉히 받는다
                                 fetch=spec.candidate_k)
@@ -414,6 +410,10 @@ def resolve_recipe(ref: str, *, overrides: dict[str, Any], runtime: dict[str, An
         r = resolve(ref, overrides=overrides, runtime={**runtime, "run_mode": runner})
     except RecipeResolutionError as e:
         raise SystemExit(f"🔴 recipe 해석 실패 — {e}")
+    if runner != "embed" and (r.pipeline.rewrite or r.pipeline.filter_mode != "off"
+                              or r.pipeline.decompose or runner in ("answer", "guard")):
+        if r.filter_config_digest is None:
+            raise SystemExit(f"required filter configuration missing: {r.pipeline.filter_config}")
     print(f"■ recipe — {r.recipe_id} · resolved {r.resolved_hash[:12]}"
           f" · retrieval {r.retrieval_hash[:12]} · override {r.overrides or '없음'}")
     return r

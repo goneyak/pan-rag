@@ -53,7 +53,7 @@ def main() -> None:
     # 🔴 **질의가 요구한 축 값**을 검색 때와 **같은 규칙으로** 뽑는다 — 다른 규칙을 쓰면
     # "검색은 4판본을 찾았는데 완전성은 3판본을 기대" 같은 어긋남이 조용히 생긴다.
     # 규칙 파일도 recipe 의 `filter_config` 다 (전엔 경로 리터럴)
-    resolver = FilterResolver.load(ROOT / rr.pipeline.filter_config)
+    resolver = FilterResolver.load(ROOT / rr.pipeline.filter_config, expected_digest=rr.filter_config_digest)
 
     rows, tally = [], collections.Counter()
     print(f"{'case':6}{'답':6}{'관문':6}{'인용':>8} 걸린 규칙")

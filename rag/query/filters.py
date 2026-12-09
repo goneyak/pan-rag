@@ -53,9 +53,10 @@ class FilterResolver:
         self.axes = axes
 
     @classmethod
-    def load(cls, path: str | Path) -> "FilterResolver":
+    def load(cls, path: str | Path, *, expected_digest: str | None = None) -> "FilterResolver":
         import yaml          # 지연 import — 위 주석 참조
-        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        from rag.query.policy import read_policy
+        raw = yaml.safe_load(read_policy(path, expected_digest)) or {}
         return cls([AxisSpec(a) for a in raw.get("axes", [])])
 
     # ── 규칙 1 ──────────────────────────────────────────────────────────

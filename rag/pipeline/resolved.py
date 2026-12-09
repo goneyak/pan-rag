@@ -261,7 +261,9 @@ class ResolvedRecipe(StrictModel):
         """러너가 실행할 스펙 — **모드만** 채운다. 구성은 그대로다."""
         if mode not in RUN_MODES:
             raise RecipeResolutionError(f"모르는 실행 모드 {mode} — {sorted(RUN_MODES)}")
-        return self.pipeline.model_copy(update={"generate": RUN_MODES[mode]})
+        spec = self.pipeline.model_copy(update={"generate": RUN_MODES[mode]})
+        spec._filter_config_digest = self.filter_config_digest
+        return spec
 
     def chunk_args(self) -> dict[str, Any]:
         """`build_chunks()` 키워드 인자 전부. 청커 축의 **유일한** 출처다."""

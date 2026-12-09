@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from pydantic import PrivateAttr
+
 from rag.schema.document import StrictModel
 
 
@@ -27,6 +29,8 @@ class PipelineSpec(StrictModel):
     """한 구성. **이 객체가 곧 런의 정체**다 — 결과에 통째로 실린다."""
 
     # ── 질의 층 (4-a) ───────────────────────────────────────────────────
+    # Runtime binding from a resolved recipe, not a user-configurable axis.
+    _filter_config_digest: str | None = PrivateAttr(default=None)
     validate_request: bool = True
     check_injection: bool = True
     rewrite: bool = False

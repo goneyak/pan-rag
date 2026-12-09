@@ -144,9 +144,12 @@ def show_plan(name: str, recipe: str, rows: list[dict], eds: list[str],
             print(f"      같은 이름 = 같은 구성(해시 포함)이다. 이미 잰 구성이다 — 옛 런은 지우지 않는다")
             continue
         miss, absent = r["missing_editions"], r["absent_in_existing"]
+        if absent:
+            ok = False
+            print(f"  {i:2d}. 🔴 partial index — missing requested documents {absent}; use a new index prefix")
+            continue
         mark = "●" if not miss else "◐"
         state = (f"**새 색인 — {len(miss)}판본 빌드** {miss}" if miss else
-                 f"기존 색인 · 없는 판본 {absent} 는 **안 만든다**(eval 이 건너뛴다)" if absent else
                  "모든 판본 있음")
         print(f"  {i:2d}. {mark} {lab:28s} resolved {rr.resolved_hash[:12]} · 색인 {r['index_run']:9s} {state}")
         print(f"      override {rr.overrides or '없음 (recipe 그대로)'}")

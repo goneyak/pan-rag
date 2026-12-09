@@ -18,6 +18,7 @@ import warnings
 import numpy as np
 
 from rag.indexes.compat import IndexCompatibilityError
+from rag.schema.embedding import EmbeddingResult
 
 MANIFEST = "manifest.json"
 FORMAT = "pan-rag-index-v1"
@@ -58,6 +59,9 @@ def _read(path, *, require_sparse=False):
             or V.dtype.kind != "f" or not np.isfinite(V).all()):
         _fail(path, "invalid dense shape, dtype, row count or non-finite values")
     for i, row in enumerate(rows):
+        EmbeddingResult(**{k: v for k, v in row.items() if k != "row_index"})
+        if row.get("l2_norm") is not None and not math.isfinite(row["l2_norm"]):
+            _fail(path, "non-finite metadata norm")
         if row.get("dimension") != V.shape[1]:
             _fail(path, "metadata dimension disagrees with vectors")
         if row.get("vector_ref") != f"npy://embeddings.npy#{i}":
@@ -103,6 +107,11 @@ def read_artifact(path: Path, *, require_sparse=False):
                     _fail(path, f"manifest checksum mismatch: {name}")
             if prov.get("artifact_format") != FORMAT:
                 _fail(path, "sealed provenance format missing")
+            if not isinstance(prov.get("build"), dict) or not prov["build"].get("build_hash"):
+                _fail(path, "sealed artifact build provenance missing")
+            declared = (prov["build"].get("embedding") or {}).get("representations", [])
+            if ("sparse" in declared) != ("sparse_weights.jsonl" in names):
+                _fail(path, "sealed sparse file disagrees with declared representations")
         elif "artifact_format" in prov:
             _fail(path, "sealed artifact manifest missing")
         else:
