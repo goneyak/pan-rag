@@ -123,9 +123,12 @@ def test_prompt_preserves_literal_placeholders_in_transmitted_evidence(monkeypat
         sent.append(json.loads(req.data))
         return io.BytesIO(b'{"choices":[{"message":{"content":"123 [1]"}}]}')
 
-    gen = DatabricksChatGenerator()
+    from datetime import date
+    from rag.schema.snapshot import Governance
+    gov = Governance(sensitivity="public", external_llm_allowed=True, statement="synthetic test", decided_by="fixture", decided_at=date(2026, 1, 1))
+    gen = DatabricksChatGenerator(governance=gov)
     monkeypatch.setattr(gen, "_auth", lambda: ("https://invalid.example", "dummy"))
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("rag.guards.transport._open", fake_urlopen)
     answer = gen.generate("question {context}", pkg)
     assert answer.error is None
     assert len(sent) == 1

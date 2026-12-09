@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from rag import registry
+from rag.guards.transport import EgressDenied, require_external, serving_url, open_external
 from rag.generators.base import AnswerResult, ContextChunk, GeneratorBase
 from rag.generators.prompts import BUILTIN_SYSTEM, BUILTIN_USER, PromptTemplate
 
@@ -68,7 +69,7 @@ class DatabricksChatGenerator(GeneratorBase):
                  profile: str | None = None, max_tokens: int = 600,
                  temperature: float = 0.0, timeout: int = 180,
                  max_context_chars: int = 12000,
-                 prompt: PromptTemplate | None = None) -> None:
+                 prompt: PromptTemplate | None = None, governance=None) -> None:
         """`max_context_chars` 는 **근거 전체의 상한**이다.
 
         🔴 이 코퍼스에 **32,792자 청크**가 있다(HANDOFF 함정). 상한 없이 넣으면
@@ -76,6 +77,7 @@ class DatabricksChatGenerator(GeneratorBase):
         생성이 1개만 봤다" 가 되고, 그 사실이 안 남으면 원인을 못 짚는다.
         **자른 사실은 `AnswerResult.raw_meta` 에 남긴다.**
         """
+        self.governance = governance
         self.model = model
         # 표준 우선순위: 인자 → `DATABRICKS_CONFIG_PROFILE` → `DEFAULT`.
         # **코퍼스 고유 이름이 코드에 남지 않는다** — 받는 사람이 자기 환경에서 정한다
@@ -140,6 +142,9 @@ class DatabricksChatGenerator(GeneratorBase):
             pkg_source = "context_builder"
         ctx, meta = pkg.context, pkg.raw_meta()
         meta["context_builder"] = pkg_source
+        gate = require_external(self.governance, destination="external_llm:generation",
+                                query=query, context=pkg.delivered_pairs())
+        meta["egress"] = {"verdict": gate.verdict.value, **gate.stats}
         host, token = self._auth()
         payload = {
             "messages": [{"role": "system", "content": self.prompt.system},
@@ -155,18 +160,20 @@ class DatabricksChatGenerator(GeneratorBase):
             payload["temperature"] = self.temperature
         body = json.dumps(payload).encode()
         req = urllib.request.Request(
-            f"{host}/serving-endpoints/{self.model}/invocations", data=body,
+            serving_url(host, self.model), data=body,
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with open_external(req, timeout=self.timeout) as r:
                 d = json.load(r)
             ans = _content_text((d.get("choices") or [{}])[0].get("message", {})).strip()
             meta["usage"] = d.get("usage", {})
             err = None
+        except EgressDenied:
+            raise
         except urllib.error.HTTPError as e:
-            ans, err = "", f"HTTP {e.code}: {e.read()[:300].decode(errors='replace')}"
+            ans, err = "", f"HTTP {e.code}"
         except Exception as e:                                   # noqa: BLE001
-            ans, err = "", f"{type(e).__name__}: {e}"
+            ans, err = "", f"{type(e).__name__}: generation transport failed"
 
         return AnswerResult(
             case_id=case_id, query=query, answer=ans,

@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from rag import registry
+from rag.guards.transport import cached_model_path
 from rag.rerankers.base import RerankerBase, RerankerError
 
 
@@ -55,7 +56,7 @@ class ColbertReranker(RerankerBase):
                 from FlagEmbedding import BGEM3FlagModel
             except ImportError as exc:
                 raise RerankerError(f"FlagEmbedding 이 없다: {exc}")
-            self._model = BGEM3FlagModel(self.model_name, use_fp16=self.use_fp16)
+            self._model = BGEM3FlagModel(cached_model_path(self.model_name), use_fp16=self.use_fp16)
         return self._model
 
     def score(self, query: str, documents: Sequence[str]) -> list[float]:

@@ -16,6 +16,7 @@ import json
 import math
 import urllib.error
 import urllib.request
+from rag.guards.transport import EgressDenied, open_local
 from typing import Any
 
 from rag import registry
@@ -113,12 +114,14 @@ class OllamaEmbedder(EmbedderBase):
         req = urllib.request.Request(f"{self.endpoint}/api/embed", data=body,
                                      headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with open_local(req, timeout=self.timeout) as r:
                 data = json.loads(r.read())
         except urllib.error.HTTPError as e:
-            raise EmbedderError(f"HTTP {e.code}: {e.read().decode()[:120]}") from e
+            raise EmbedderError(f"HTTP {e.code}") from e
+        except EgressDenied:
+            raise
         except (urllib.error.URLError, OSError, TimeoutError) as e:
-            raise EmbedderError(f"Ollama 에 닿지 못했다: {e}") from e
+            raise EmbedderError("Ollama transport failed") from e
         vecs = data.get("embeddings")
         if not vecs or len(vecs) != len(texts):
             raise EmbedderError(f"응답 개수가 안 맞는다 — 보낸 {len(texts)} · 받은 {len(vecs or [])}")
@@ -134,8 +137,10 @@ class OllamaEmbedder(EmbedderBase):
         if self._digest is not None:
             return self._digest
         try:
-            with urllib.request.urlopen(f"{self.endpoint}/api/tags", timeout=10) as r:
+            with open_local(f"{self.endpoint}/api/tags", timeout=10) as r:
                 models = json.loads(r.read()).get("models", [])
+        except EgressDenied:
+            raise
         except (urllib.error.URLError, OSError, ValueError, TimeoutError):
             return None
         hit = next((m for m in models if m.get("name") == self.model), None) \

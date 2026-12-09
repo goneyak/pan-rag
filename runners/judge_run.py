@@ -100,11 +100,14 @@ NO_TEMPERATURE = ("claude",)          # 이름에 이게 들어가면 temperatur
 
 
 def ask(model: str, q: str, expected: str, criteria: str, answer: str,
-        max_tokens: int = 250) -> dict:
+        max_tokens: int = 250, *, governance=None) -> dict:
     """🔴 **`max_tokens` 는 인자다** (C-16 · `[09-22 실측]`) — 250 고정이던 때
     `databricks-gpt-oss-120b` 가 **추론에 토큰을 먼저 써서** 판정 JSON 이 잘렸고
     20건 중 13건이 `JSON 없음` 으로 떨어졌다. **judge 품질이 아니라 계측기 절단이다.**
     기본값은 250 으로 둔다 — 기존 런과의 비교를 바꾸지 않는다."""
+    from rag.guards.transport import EgressDenied, require_external, serving_url, open_external
+    gate = require_external(governance, destination="external_llm:judge", query=q,
+                            context=[("expected", expected), ("criteria", criteria), ("answer", answer)])
     host, token = auth()
     payload = {
         "messages": [{"role": "system", "content": SYSTEM},
@@ -114,28 +117,31 @@ def ask(model: str, q: str, expected: str, criteria: str, answer: str,
     if not any(k in model for k in NO_TEMPERATURE):
         payload["temperature"] = 0
     body = json.dumps(payload).encode()
-    req = urllib.request.Request(f"{host}/serving-endpoints/{model}/invocations", data=body,
+    req = urllib.request.Request(serving_url(host, model), data=body,
                                  headers={"Authorization": f"Bearer {token}",
                                           "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=180) as r:
+        with open_external(req, timeout=180) as r:
             txt = content_text((json.load(r).get("choices") or [{}])[0].get("message", {}))
+    except EgressDenied:
+        raise
     except urllib.error.HTTPError as e:
         # 🔴 **본문을 읽는다.** 첫 판이 `HTTP 400` 만 찍어서 원인(temperature 미지원)을
         # 찾는 데 한 번 더 돌려야 했다. 에러는 요약하지 말고 그대로 보여준다
-        return {"verdict": "error", "why": f"HTTP {e.code}: {e.read()[:200].decode(errors='replace')}"}
+        return {"verdict": "error", "why": f"HTTP {e.code}"}
     except Exception as e:                                               # noqa: BLE001
-        return {"verdict": "error", "why": f"{type(e).__name__}: {e}"}
+        return {"verdict": "error", "why": f"{type(e).__name__}: judge transport failed"}
     # 🔴 JSON 을 못 뽑으면 **오류로 남긴다.** 조용히 fail 로 떨어뜨리면 judge 고장이
     # 낮은 점수로 보이고, 그건 시스템 탓으로 오진된다
     s, e2 = txt.find("{"), txt.rfind("}")
     if s < 0 or e2 < 0:
-        return {"verdict": "error", "why": f"JSON 없음: {txt[:120]}"}
+        return {"verdict": "error", "why": "JSON 없음"}
     try:
         d = json.loads(txt[s:e2 + 1])
     except Exception:                                                    # noqa: BLE001
-        return {"verdict": "error", "why": f"JSON 파싱 실패: {txt[:120]}"}
-    return {"verdict": d.get("verdict", "error"), "why": d.get("why", "")}
+        return {"verdict": "error", "why": "JSON 파싱 실패"}
+    return {"verdict": d.get("verdict", "error"), "why": d.get("why", ""),
+            "egress": {"verdict": gate.verdict.value, **gate.stats}}
 
 
 def main() -> None:
@@ -153,7 +159,11 @@ def main() -> None:
                     help="judge 응답 상한. 추론형 모델은 2048 이상이 필요하다")
     # 🔴 judge 구성은 recipe 밖 — `EvaluationConfig` 로 선언하고 따로 해시한다. 주면 --model/--max-tokens 를 덮는다
     ap.add_argument("--eval-config", default=None, help="corpus/evaluation.yaml — judge 구성 선언(recipe 와 별도 해시)")
+    ap.add_argument("--egress-governance", required=True, help="explicit Governance JSON for judge inputs")
     a = ap.parse_args()
+    from rag.guards.transport import load_governance, require_external
+    governance = load_governance(a.egress_governance)
+    require_external(governance, destination="external_llm:judge")
     eval_cfg = None
     prompt_digest = "sha256:" + hashlib.sha256((SYSTEM + USER).encode("utf-8")).hexdigest()
     if a.eval_config:
@@ -191,7 +201,7 @@ def main() -> None:
         if not c:
             continue
         j = ask(a.model, c.query, c.expected_answer or "", c.judge_criteria or "", r["answer"],
-                max_tokens=a.max_tokens)
+                max_tokens=a.max_tokens, governance=governance)
         mark = ""
         if rv in CLEAR and j["verdict"] in ("pass", "fail"):
             total += 1

@@ -19,6 +19,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from rag.guards.transport import EgressDenied, open_local
 from datetime import datetime
 from pathlib import Path
 
@@ -68,10 +69,12 @@ def _embed_ok(endpoint: str, model: str, text: str) -> tuple[bool, int | None]:
     req = urllib.request.Request(f"{endpoint.rstrip('/')}/api/embed", data=body,
                                  headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
+        with open_local(req, timeout=120) as r:
             return True, json.loads(r.read()).get("prompt_eval_count")
     except urllib.error.HTTPError:
         return False, None
+    except EgressDenied:
+        raise
     except (urllib.error.URLError, OSError, ValueError, TimeoutError):
         return False, None
 
@@ -232,8 +235,10 @@ def _resolve_ollama_model(endpoint: str, wanted: str) -> tuple[str | None, str |
     반환: (해결된 태그, digest, 차원) — 닿지 못하면 전부 None
     """
     try:
-        with urllib.request.urlopen(f"{endpoint.rstrip('/')}/api/tags", timeout=5) as r:
+        with open_local(f"{endpoint.rstrip('/')}/api/tags", timeout=5) as r:
             models = json.loads(r.read()).get("models", [])
+    except EgressDenied:
+        raise
     except (urllib.error.URLError, OSError, ValueError, TimeoutError):
         return None, None, None
 
