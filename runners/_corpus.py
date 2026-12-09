@@ -33,7 +33,7 @@ from _boot import ROOT                                            # noqa: F401,E
 
 from rag import registry
 from rag.normalize.build import build_document, build_elements
-from rag.schema.document import ParsedArtifact, ParserStatus, RawDocument
+from rag.schema.document import EditionSource, ParsedArtifact, ParserStatus, RawDocument
 from rag.schema.element import NormalizedElement
 from rag.structure.base import DocumentStructure
 from rag.structure.parsed_outline import ParsedOutlineSource
@@ -50,9 +50,10 @@ class CorpusEmpty(RuntimeError):
     그러면 모든 측정이 *"0건인데 통과"* 로 나오고 아무도 못 알아챈다."""
 
 
-def parsed_paths() -> list[Path]:
+def parsed_paths(parsed_dir: Path | None = None) -> list[Path]:
     """파싱본 경로 목록. **이름순으로 결정적이다** — 런끼리 비교하려면 순서가 고정이어야 한다."""
-    return sorted(PARSED_DIR.glob(f"*{SUFFIX}")) if PARSED_DIR.is_dir() else []
+    directory = PARSED_DIR if parsed_dir is None else Path(parsed_dir)
+    return sorted(directory.glob(f"*{SUFFIX}")) if directory.is_dir() else []
 
 
 #: 합친 문서가 자기 부품을 적어두는 `parser_config` 키. `pages_to_doc` 가 넣는다.
@@ -61,7 +62,7 @@ def parsed_paths() -> list[Path]:
 MERGED_SOURCES_KEY = "merged_sources"
 
 
-def merged_sources_map() -> dict[str, list[str]]:
+def merged_sources_map(parsed_dir: Path | None = None) -> dict[str, list[str]]:
     """**본선 문서 → 그것을 이루는 부분 문서 id 들.** 합친 문서가 없으면 빈 dict.
 
     🔴 **왜 있나** `[실측 2026-09-18]` — `corpus/parsed/` 에 합친 문서 1개와 그 부분
@@ -74,7 +75,7 @@ def merged_sources_map() -> dict[str, list[str]]:
     통째로 세우면 낡음 경고가 매 호출마다 쏟아진다. 여기선 raw json 을 읽는다.
     """
     out: dict[str, list[str]] = {}
-    for path in parsed_paths():
+    for path in parsed_paths(parsed_dir):
         try:
             cfg = json.loads(path.read_text(encoding="utf-8")).get("parser_config") or {}
         except (OSError, ValueError):
@@ -96,33 +97,34 @@ def merged_sources_map() -> dict[str, list[str]]:
     return out
 
 
-def derived_documents() -> set[str]:
+def derived_documents(parsed_dir: Path | None = None) -> set[str]:
     """**다른 문서의 부품으로 등재된** 문서 id 들. 본선이 아니다."""
-    mine = {p.name[: -len(SUFFIX)] for p in parsed_paths()}
-    return {d for parts in merged_sources_map().values() for d in parts} & mine
+    mine = {p.name[: -len(SUFFIX)] for p in parsed_paths(parsed_dir)}
+    return {d for parts in merged_sources_map(parsed_dir).values() for d in parts} & mine
 
 
-def documents(*, include_derived: bool = False) -> list[str]:
+def documents(*, include_derived: bool = False, parsed_dir: Path | None = None) -> list[str]:
     """이 코퍼스의 **본선** 문서 id 목록. **박지 않고 찾는다.**
 
     🔴 **부품은 기본으로 빠진다** — 합친 문서와 그 부분 슬라이드가 같이 있으면
     모든 측정의 분모가 두 배가 된다 (`merged_sources_map()` docstring).
     부품을 일부러 보려면 `include_derived=True`. **합친 문서가 없으면 아무것도 안 빠진다.**
     """
-    paths = parsed_paths()
+    directory = PARSED_DIR if parsed_dir is None else Path(parsed_dir)
+    paths = parsed_paths(directory)
     if not paths:
         raise CorpusEmpty(
-            f"{PARSED_DIR} 에 파싱본이 없다 — `./run.sh parse` 를 먼저 돌린다. "
+            f"{directory} 에 파싱본이 없다 — `./run.sh parse` 를 먼저 돌린다. "
             f"(코퍼스 폴더가 아예 없으면 `corpus.example/` 를 복사해 만든다)")
     ids = [p.name[: -len(SUFFIX)] for p in paths]
     if include_derived:
         return ids
-    drop = derived_documents()
+    drop = derived_documents(directory)
     kept = [d for d in ids if d not in drop]
     # 🔴 **전부 부품일 수는 없다** — 그러면 본선이 0개인데 조용히 빈 목록이 나간다
     if not kept:
         raise CorpusEmpty(
-            f"{PARSED_DIR} 의 파싱본 {len(ids)}개가 **전부 다른 문서의 부품**으로 등재돼 있다 — "
+            f"{directory} 의 파싱본 {len(ids)}개가 **전부 다른 문서의 부품**으로 등재돼 있다 — "
             f"본선 문서가 없다. `parser_config.{MERGED_SOURCES_KEY}` 를 확인한다")
     return kept
 
@@ -132,13 +134,16 @@ def default_document() -> str:
     return documents()[0]
 
 
-def path_of(doc_id: str) -> Path:
-    p = PARSED_DIR / f"{doc_id}{SUFFIX}"
+def path_of(doc_id: str, *, parsed_dir: Path | None = None) -> Path:
+    directory = PARSED_DIR if parsed_dir is None else Path(parsed_dir)
+    if not doc_id or doc_id in (".", "..") or "/" in doc_id or "\\" in doc_id:
+        raise ValueError("document artifact name must be a single filename stem")
+    p = directory / f"{doc_id}{SUFFIX}"
     if not p.is_file():
         raise FileNotFoundError(
             # 🔴 **부품까지 같이 보여준다** — 부품을 일부러 열려는 사람에게
             # "없다" 고 말하면 오타인지 미생성인지 못 가른다
-            f"파싱본이 없다: {p}\n  있는 것: {', '.join(documents(include_derived=True))}")
+            f"파싱본이 없다: {p}\n  있는 것: {', '.join(documents(include_derived=True, parsed_dir=directory))}")
     return p
 
 
@@ -209,6 +214,59 @@ def load_structure(doc_id: str, *, unit: str = "page") -> DocumentStructure:
     """
     art = load_artifact(doc_id)
     return ParsedOutlineSource(unit=unit).build(path_of(doc_id), doc_id, artifact=art)
+
+
+
+def lexical_document_metadata(parsed_dir: Path | None = None) -> dict:
+    """Optional explicit metadata keyed by artifact filename stem, never inferred."""
+    directory = PARSED_DIR if parsed_dir is None else Path(parsed_dir)
+    path = directory / "document_metadata.json"
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("document_metadata.json must be an object")
+    known = {p.name[:-len(SUFFIX)] for p in parsed_paths(directory)}
+    for key, value in data.items():
+        if key not in known:
+            raise ValueError(f"metadata references unknown parsed artifact: {key}")
+        if not isinstance(value, dict) or set(value) - {"facets", "doc_type", "legacy_unit"}:
+            raise ValueError(f"invalid document metadata fields: {key}")
+        facets = value.get("facets", {})
+        if not isinstance(facets, dict) or any(
+                not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip()
+                for k, v in facets.items()):
+            raise ValueError(f"invalid document facets: {key}")
+        for name in ("doc_type", "legacy_unit"):
+            if name in value and (not isinstance(value[name], str) or not value[name].strip()):
+                raise ValueError(f"invalid {name}: {key}")
+    return data
+
+
+def load_lexical_document(doc_id: str, *, parsed_dir: Path | None = None,
+                          metadata: dict | None = None):
+    """Read one artifact once and reconstruct with its declared document semantics."""
+    src = path_of(doc_id, parsed_dir=parsed_dir)
+    raw = src.read_bytes()
+    art = ParsedArtifact.model_validate_json(raw)
+    if art.status is ParserStatus.FAILED:
+        raise ValueError(f"{doc_id}: 파싱 실패로 기록된 파일이다 — {art.error}")
+    fields = (metadata or {}).get(doc_id, {})
+    facets = fields.get("facets", {})
+    units = {u.element_unit for u in art.raw_units}
+    unit = fields.get("legacy_unit", "page")
+    # RawUnit is authoritative; the override applies only to legacy raw_pages.
+    if not art.raw_pages and len(units) == 1:
+        unit = next(iter(units))
+    doc = RawDocument(document_id=art.document_id, source_path=str(src),
+                      source_filename_raw=src.name,
+                      content_hash="sha256:" + hashlib.sha256(raw).hexdigest(),
+                      mime_type="application/json", doc_type=fields.get("doc_type", "unknown"),
+                      facets=facets, edition_source=EditionSource.MANUAL if facets.get("edition")
+                      else EditionSource.UNKNOWN)
+    elements = build_document([art], doc, unit=unit)
+    outline = ParsedOutlineSource(unit=unit).build(src, art.document_id, artifact=art)
+    return art, elements, outline
 
 
 # ── 색인 — 이름 규약은 `index/<run>-<문서>` ────────────────────────────
