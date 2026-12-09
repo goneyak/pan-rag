@@ -172,6 +172,7 @@ class ResolvedRecipe(StrictModel):
     # `None` = recipe 가 생성 층을 선언하지 않았다. 생성 러너는 이걸 요구하고 **선다**
     planner: PlannerSpec | None = None
     # `None` = 활성 planner 정책 없음 = 규칙 0 (P0-8a 동작). 🔴 None 이면 **해시에 안 든다** — 옛 런과 같은 구성이다
+    filter_config_digest: str | None = None
     overrides: dict[str, Any] = Field(default_factory=dict)
     # 🔴 recipe 와 **다르게** 돈 축. 비어 있으면 recipe 그대로다 — 인수조건 9 가 여길 본다
     runtime: dict[str, Any] = Field(default_factory=dict)
@@ -181,7 +182,7 @@ class ResolvedRecipe(StrictModel):
         return {n: (getattr(self, n).model_dump() if getattr(self, n) is not None else None)
                 for n in names}
 
-    def algorithmic(self) -> dict[str, Any]:
+    def legacy_algorithmic(self) -> dict[str, Any]:
         """해시에 들어가는 것 — **실행 결과를 바꾸는 값만.** recipe_id·runtime 은 뺀다.
 
         recipe_id 를 빼는 이유: 이름이 다른 두 recipe 가 같은 구성이면 **같은 런**이다.
@@ -196,12 +197,30 @@ class ResolvedRecipe(StrictModel):
         return {"contract_version": self.contract_version, "index_run": self.index_run,
                 "pipeline": pipe, **blocks}
 
+    def algorithmic(self) -> dict[str, Any]:
+        identity = self.legacy_algorithmic()
+        if self.filter_config_digest is not None:
+            identity.update(identity_scheme="policy-content-v1",
+                            filter_config_digest=self.filter_config_digest)
+        return identity
+
+    @property
+    def legacy_resolved_hash(self) -> str:
+        return self._hash(self.legacy_algorithmic())
+
     def retrieval(self) -> dict[str, Any]:
         """**검색 구성만** — 색인·청킹·임베딩 + 질의·검색·후처리 축. 생성 층은 뺀다."""
         pipe = {k: v for k, v in self.pipeline.model_dump().items()
                 if k not in GENERATION_PIPELINE_FIELDS + MODE_FIELDS}
-        return {"contract_version": self.contract_version, "index_run": self.index_run,
-                "pipeline": pipe, **self._blocks(*REQUIRED_BLOCKS)}
+        identity = {"contract_version": self.contract_version, "index_run": self.index_run,
+                    "pipeline": pipe, **self._blocks(*REQUIRED_BLOCKS)}
+        if self.planner is not None or self.filter_config_digest is not None:
+            identity.update(identity_scheme="policy-content-v1")
+            if self.planner is not None:
+                identity["planner"] = self.planner.model_dump()
+            if self.filter_config_digest is not None:
+                identity["filter_config_digest"] = self.filter_config_digest
+        return identity
 
     @staticmethod
     def _hash(obj: dict[str, Any]) -> str:
@@ -281,6 +300,9 @@ class ResolvedRecipe(StrictModel):
         """런 산출물에 싣는 모양. **이 dict 하나로 런을 다시 만들 수 있어야 한다.**"""
         return {
             "resolved_contract_version": self.contract_version,
+            "identity_scheme": "policy-content-v1" if (self.planner is not None or self.filter_config_digest is not None) else "legacy-v2",
+            "filter_config_digest": self.filter_config_digest,
+            "legacy_resolved_hash": self.legacy_resolved_hash,
             "recipe_id": self.recipe_id,
             "recipe_sha256": self.recipe_sha256,
             "resolved_hash": self.resolved_hash,
@@ -474,6 +496,16 @@ def resolve(recipe: dict[str, Any] | str | Path, *,
             **{f"{b}.{k}": v for b, raw in raw_blocks.items() for k, v in (raw or {}).items()}}
     changed = {k: v for k, v in given.items() if base.get(k) != v}
 
+    filter_path = _resolve_root() / pipeline.filter_config
+    try:
+        filter_digest = "sha256:" + hashlib.sha256(filter_path.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        # Offline historical recipe inspection remains possible; actual consumers fail if missing.
+        filter_digest = None
+    except OSError as exc:
+        raise RecipeResolutionError(f"{rid}: cannot read filter configuration: {exc}") from exc
+
     return ResolvedRecipe(recipe_id=rid, recipe_sha256=recipe_sha256, index_run=index_run,
-                          pipeline=pipeline, overrides=changed, runtime=dict(runtime or {}),
+                          pipeline=pipeline, filter_config_digest=filter_digest,
+                          overrides=changed, runtime=dict(runtime or {}),
                           **built)

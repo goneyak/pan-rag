@@ -150,7 +150,12 @@ def build_planner(resolved):
     from rag.query.planner import CapabilityPlanner
     if getattr(resolved, "planner", None) is None:
         return CapabilityPlanner([])
-    return CapabilityPlanner.load(ROOT / resolved.planner.policy)
+    import hashlib
+    path = ROOT / resolved.planner.policy
+    actual = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual != resolved.planner.policy_digest:
+        raise ValueError("planner policy changed after resolution")
+    return CapabilityPlanner.load(path)
 
 
 def _dense(V, meta, by_id):
@@ -447,6 +452,11 @@ def resolve_from_run(run_path, *, runner: str, recipe: str | None = None):
                        runtime={"diagnosed_run": str(run_path), "config_source": "run_record"},
                        runner=runner)
     if r.resolved_hash != rec.get("resolved_hash"):
+        if "identity_scheme" not in rec and r.legacy_resolved_hash == rec.get("resolved_hash"):
+            import warnings
+            warnings.warn("historical identity lacks filter content digest; replay is not certified",
+                          RuntimeWarning, stacklevel=2)
+            return r
         raise SystemExit(
             f"🔴 런이 쓴 구성을 재현하지 못했다 — 기록 {str(rec.get('resolved_hash'))[:12]} ≠ "
             f"지금 {r.resolved_hash[:12]}. recipe `{rec['recipe_id']}` 가 그 뒤에 바뀌었다")

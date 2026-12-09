@@ -29,6 +29,7 @@ from _boot import ROOT                                            # noqa: F401,E
 from rag import registry                                                  # noqa: E402
 from rag.evaluation import load_golden                                    # noqa: E402
 from rag.indexes.population import indexed_chunks, population_record
+from rag.indexes.artifact import read_artifact
 from rag.evaluation.retrieval import (EVALUATOR_VERSION, FailureStage, Hit,  # noqa: E402
                                       evidence_identity_matches, match_evidence, score_cases)
 from rag.retrievers import IncompatibleArtifact                     # noqa: E402
@@ -78,6 +79,15 @@ def evidence_in_index(e, indexed) -> bool:
                and match_evidence(e, c.content) for c in indexed.values())
 
 
+def require_indexes(editions: list[str], index_run: str):
+    from _corpus import IndexMissing
+    if not editions or len(set(editions)) != len(editions):
+        raise IndexMissing("requested index documents must be nonempty and unique")
+    missing = [ed for ed in editions if not (ROOT / "index" / f"{index_run}-{ed}").is_dir()]
+    if missing:
+        raise IndexMissing(f"requested index missing: {missing} (run={index_run})")
+
+
 def load_index(editions: list[str], resolved):
     """판본별 artifact 를 **하나로 합친다.** 행 순서가 계약이므로 순서를 지켜 이어붙인다.
 
@@ -88,11 +98,10 @@ def load_index(editions: list[str], resolved):
     INDEX_RUN = resolved.index_run
     chunk_args = resolved.chunk_args()
     Vs, meta, by_id, excluded = [], [], {}, []
+    require_indexes(editions, INDEX_RUN)
     for ed in editions:
         art = ROOT / "index" / f"{INDEX_RUN}-{ed}"
-        if not art.exists():
-            print(f"  ▲ 색인 없음: {art.name} — 건너뛴다")
-            continue
+        V, rows, _ = read_artifact(art)
         # 🔴 **설정 수준 출처 대조** (P0-2 2e) — 색인이 자기를 만든 구성의 `build_hash` 를 들고
         # 있으면 지금 recipe 와 대조한다. 옛 색인(frozen R4 등)엔 없다 → 아래 본문 대조
         # (`check_chunk_content`, 내용 수준)만 남는다. **둘 중 하나는 반드시 걸린다**
@@ -105,9 +114,10 @@ def load_index(editions: list[str], resolved):
                 f"색인 빌드 구성 ≠ 지금 recipe — {art.name}: "
                 f"build {str(built.get('build_hash'))[:12]} ≠ recipe {resolved.build_hash[:12]} "
                 f"(빌드 recipe {built.get('recipe_id')} · override {built.get('overrides')})")
-        rows = [json.loads(l) for l in (art / "embedding_results.jsonl").read_text().splitlines()]
-        rows.sort(key=lambda r: r["row_index"])
-        Vs.append(np.load(art / "embeddings.npy"))
+        if Vs and V.shape[1] != Vs[0].shape[1]:
+            from rag.indexes import IndexCompatibilityError
+            raise IndexCompatibilityError(f"{art.name}: cross-document vector dimension mismatch")
+        Vs.append(V)
         meta += [EmbeddingResult(**{k: v for k, v in r.items() if k != "row_index"}) for r in rows]
         ex = art / "excluded.jsonl"
         if ex.exists():
@@ -155,17 +165,6 @@ def load_index(editions: list[str], resolved):
         # 판본을 넘기기 **전**의 `by_id` 와 이 판본의 id 를 대조한다
         check_no_duplicate_chunk_ids(seen_before, (c.chunk_id for c in gen),
                                      index_run=INDEX_RUN, edition=ed)
-    if not Vs:
-        # 🔴 **빈 채로 진행하지 않는다** `[실측 2026-09-17]`. 전에는 여기를 그냥 지나
-        # `np.vstack([])` 이 *"need at least one array to concatenate"* 로 죽었다 —
-        # 그 메시지는 **무엇이 없는지 아무것도 말해주지 않는다.** 위에서 판본마다
-        # *"색인 없음 … 건너뛴다"* 를 찍지만, **전부 건너뛴 것**은 다른 사건이다
-        from _corpus import IndexMissing, index_paths
-        have = [p.name for p in index_paths()]
-        raise IndexMissing(
-            f"요청한 판본 {editions} 의 색인이 **하나도 없다** (run={INDEX_RUN}).\n"
-            f"  index/ 에 있는 것: {have or '(없음)'}\n"
-            f"  → `embed_run.py <문서>` 를 먼저 돌리거나, 판본 목록을 이 코퍼스에 맞춘다")
     return np.vstack(Vs), meta, by_id, excluded
 
 
@@ -182,17 +181,10 @@ def load_sparse(editions: list[str], meta, *, index_run: str) -> list[dict]:
     """
     INDEX_RUN = index_run
     rows: list[dict] = []
+    require_indexes(editions, INDEX_RUN)
     for ed in editions:
         art = ROOT / "index" / f"{INDEX_RUN}-{ed}"
-        f = art / "sparse_weights.jsonl"
-        if not art.exists():
-            continue                       # load_index 와 같은 판정 — 없는 판본은 건너뛴다
-        if not f.exists():
-            raise FileNotFoundError(
-                f"{art.name} 에 sparse_weights.jsonl 이 없다 — "
-                f"`embed_run.py {ed} {INDEX_RUN} --sparse` 로 다시 색인한다")
-        got = [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
-        got.sort(key=lambda r: r["row_index"])
+        _, _, got = read_artifact(art, require_sparse=True)
         rows += got
 
     if len(rows) != len(meta):
