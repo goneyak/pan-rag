@@ -256,7 +256,7 @@ def load_lexical_document(doc_id: str, *, parsed_dir: Path | None = None,
     units = {u.element_unit for u in art.raw_units}
     unit = fields.get("legacy_unit", "page")
     # RawUnit is authoritative; the override applies only to legacy raw_pages.
-    if len(units) == 1:
+    if not art.raw_pages and len(units) == 1:
         unit = next(iter(units))
     doc = RawDocument(document_id=art.document_id, source_path=str(src),
                       source_filename_raw=src.name,
