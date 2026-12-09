@@ -1,0 +1,54 @@
+{
+  "recipe_id": "offline-lexical-demo",
+  "index_run": "unused-lexical",
+  "population_policy": "lexical-reconstructed-v1",
+  "config": {
+    "validate_request": true,
+    "check_injection": true,
+    "rewrite": false,
+    "filter_mode": "off",
+    "decompose": false,
+    "filter_config": "examples/offline-lexical/unused-policy.yaml",
+    "soft_penalty": 50,
+    "per_value_k": 0,
+    "embed_model": "unused-lexical",
+    "table_chunker": "both",
+    "repeat_header": "on",
+    "retriever": "bm25",
+    "candidate_k": 100,
+    "rrf_k": 60,
+    "dedup_overfetch": 2,
+    "filter_overfetch": 20,
+    "lane_overfetch": 20,
+    "reranker": "none",
+    "lane_filter": "off",
+    "lane_filter_lanes": "figure",
+    "dedup": "off",
+    "mmr": false,
+    "mmr_lambda": 0.7,
+    "mmr_sim": "content",
+    "generator_model": "unused-lexical",
+    "top_k": 5,
+    "context_k": 5,
+    "max_context_chars": 12000
+  },
+  "chunking": {
+    "structure_threshold": 0.8,
+    "prose_target_tokens": 512,
+    "prose_min_tokens": 32,
+    "block_max_chars": 3000,
+    "record_min_cells": 2
+  },
+  "embedding": {
+    "document_prefix": "",
+    "query_prefix": "",
+    "normalization": "model_native",
+    "representations": [
+      "dense"
+    ]
+  },
+  "index": {
+    "metric": "cosine",
+    "max_chars": 2048
+  }
+}
