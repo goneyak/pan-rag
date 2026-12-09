@@ -6,6 +6,12 @@ PAN-RAG separates document processing, retrieval, context construction and evalu
 
 [Quickstart](#quickstart) · [Architecture](docs/architecture.md) · [Support matrix](docs/operations.md#support-matrix) · [Validation & limitations](#validation-and-limitations) · [한국어 안내](#한국어-안내)
 
+## Verified engineering results
+
+The completed code audit was verified on Python 3.12 and 3.13 with **1,062 passing tests** per environment (858 at the original baseline), seven historical-data skips and one expected failure. The [final main CI run](https://github.com/goneyak/pan-rag/actions/runs/48204297059) also checks an offline end-to-end retrieval example, repeatable evaluation outputs and artifact integrity.
+
+The engineering contribution is reproducibility and explicit failure boundaries, not a claim that any retrieval model is more accurate on real documents. Start with the [offline example](examples/offline-lexical/README.md) or read the [final audit](knowledge/p15-final-audit.md).
+
 ## Engineering focus
 
 | Problem | Design |
