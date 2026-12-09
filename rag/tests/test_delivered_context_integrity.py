@@ -106,3 +106,36 @@ def test_invalid_explicit_rank_maps_rejected(ranks):
     for check in (check_grounding, check_citations):
         with pytest.raises(ValueError, match="citation ranks"):
             check("123 [1]", [("a", "123"), ("b", "456")], ranks=ranks)
+
+
+def test_prompt_preserves_literal_placeholders_in_transmitted_evidence(monkeypatch):
+    import io
+    import json
+
+    from rag.generators.databricks_chat import DatabricksChatGenerator
+
+    body = "value 123; literal {query} and {context}"
+    pkg = ContextBuilder(context_k=1, max_context_chars=1000).assemble([
+        ContextChunk(rank=1, chunk_id="a", content=body)])
+    sent = []
+
+    def fake_urlopen(req, **kwargs):
+        sent.append(json.loads(req.data))
+        return io.BytesIO(b'{"choices":[{"message":{"content":"123 [1]"}}]}')
+
+    gen = DatabricksChatGenerator()
+    monkeypatch.setattr(gen, "_auth", lambda: ("https://invalid.example", "dummy"))
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    answer = gen.generate("question {context}", pkg)
+    assert answer.error is None
+    assert len(sent) == 1
+    assert sent[0]["messages"][1]["content"] == (
+        "근거:\n" + pkg.context + "\n\n질문: question {context}")
+    assert pkg.delivered_pairs() == [("a", body)]
+
+
+def test_prompt_without_context_placeholder_rejected():
+    from rag.generators.prompts import PromptTemplate
+
+    with pytest.raises(ValueError, match="context placeholder"):
+        PromptTemplate(id="invalid", system="test", user="{query}").render_user("q", "source")

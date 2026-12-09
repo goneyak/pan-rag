@@ -68,7 +68,12 @@ class PromptTemplate(StrictModel):
         🔴 `str.format` 을 쓰지 않는다 — 프롬프트 본문에 `{1}` 같은 중괄호가 있으면
         **조용히 KeyError 로 죽거나 엉뚱하게 치환된다.** 치환은 두 자리뿐이다.
         """
-        return self.user.replace("{context}", context).replace("{query}", query)
+        import re
+        if "{context}" not in self.user:
+            raise ValueError("generation prompt requires a context placeholder")
+        # Replace template slots once; never rewrite text inside supplied evidence or query.
+        values = {"context": context, "query": query}
+        return re.sub(r"\{(context|query)\}", lambda m: values[m.group(1)], self.user)
 
     def digest(self) -> str:
         """**모델에 실제로 가는 것**(system + user 템플릿)의 해시. `id`·`notes` 는 안 넣는다.
