@@ -20,6 +20,7 @@ import itertools
 from typing import Any
 
 from rag.pipeline.resolved import ResolvedRecipe, resolve
+from rag.indexes.population import LEXICAL_POPULATION
 
 #: 🔴 **eval 스윕이 넘길 수 있는 축 → `eval_run` 플래그.** 여기 없는 축은 스윕할 수 없다.
 #: bool 축은 `--x`/`--no-x`. `test_sweep.py` 가 이 플래그들이 `eval_run` 에 실제로 있는지 AST 로 대조한다
@@ -70,7 +71,10 @@ def points(spec: dict[str, Any]) -> list[dict[str, Any]]:
 
 def resolve_points(recipe: str, pts: list[dict[str, Any]]) -> list[ResolvedRecipe]:
     """점마다 `resolve()`. 스키마·값 검사는 resolver 가 한다 — 여기서 다시 하지 않는다."""
-    return [resolve(recipe, overrides=p, runtime={"run_mode": "exp"}) for p in pts]
+    resolved = [resolve(recipe, overrides=p, runtime={"run_mode": "exp"}) for p in pts]
+    if any(r.population_policy == LEXICAL_POPULATION for r in resolved):
+        raise SweepError("lexical population is not supported by sweep; use eval directly")
+    return resolved
 
 
 def eval_args(r: ResolvedRecipe, recipe: str) -> list[str]:

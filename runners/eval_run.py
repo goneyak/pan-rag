@@ -28,7 +28,8 @@ from _boot import ROOT                                            # noqa: F401,E
 
 from rag import registry                                                  # noqa: E402
 from rag.evaluation import load_golden                                    # noqa: E402
-from rag.indexes.population import indexed_chunks, population_record
+from rag.indexes.population import (indexed_chunks, population_record, lexical_chunks,
+                                    POPULATION_POLICIES, LEXICAL_POPULATION)
 from rag.indexes.artifact import read_artifact
 from rag.evaluation.retrieval import (EVALUATOR_VERSION, FailureStage, Hit,  # noqa: E402
                                       evidence_identity_matches, match_evidence, score_cases)
@@ -168,6 +169,30 @@ def load_index(editions: list[str], resolved):
     return np.vstack(Vs), meta, by_id, excluded
 
 
+def load_retrieval_population(editions: list[str], resolved):
+    """Explicitly select vector-backed or reconstructed lexical candidates."""
+    if resolved.population_policy != LEXICAL_POPULATION:
+        return load_index(editions, resolved)
+    from _corpus import load_artifact, CorpusEmpty
+    from chunk_probe import probe
+    if not editions or len(set(editions)) != len(editions):
+        raise CorpusEmpty("lexical documents must be nonempty and unique")
+    by_id = {}
+    for ed in editions:
+        art = load_artifact(ed, warn_drift=False)
+        chunks = probe(ed, chunk_args=resolved.chunk_args())[0].chunks
+        if not chunks:
+            raise ValueError(f"lexical document produced no chunks: {ed}")
+        for c in chunks:
+            if c.document_id != art.document_id:
+                raise ValueError(f"lexical document identity mismatch: {ed}")
+            if c.chunk_id in by_id:
+                raise ValueError(f"duplicate lexical chunk ID: {c.chunk_id}")
+            by_id[c.chunk_id] = c
+    lexical_chunks(by_id)  # fail explicitly if no searchable content
+    return None, None, by_id, []
+
+
 def load_sparse(editions: list[str], meta, *, index_run: str) -> list[dict]:
     """learned sparse weights 를 판본 순서대로 이어붙인다. **행 순서가 `meta` 와 같아야 한다.**
 
@@ -204,6 +229,8 @@ def main() -> None:
     # recipe 가 아니다 — 구성이 아니라 *무엇으로 채점하나* 다
     ap.add_argument("--recipe", required=True,
                     help="recipe id(`recipes/<id>.json`) 또는 경로. 예: mgmt-slides-v1")
+    ap.add_argument("--population-policy", default=None, choices=POPULATION_POLICIES,
+                    help="indexed-candidates-v1 (default) or model-free lexical-reconstructed-v1")
     ap.add_argument("--index-run", default=None,
                     help="색인 접두어 override. 안 주면 recipe 의 index_run")
     # 🔴 **빌드 축 override** (2d) — 스윕이 청커·모델을 바꿀 때 쓴다. 이 셋은 색인을 만든
@@ -280,7 +307,8 @@ def main() -> None:
 
     # ── 구성 — **recipe 하나에서 푼다** (P0-2 2b) ──────────────────────────
     # CLI 이름 → PipelineSpec 축. **이름이 다른 건 `filter` 하나뿐이다**
-    overrides = {"index_run": a.index_run, "embed_model": a.embed_model,
+    overrides = {"index_run": a.index_run, "population_policy": a.population_policy,
+                 "embed_model": a.embed_model,
                  "table_chunker": a.table_chunker, "repeat_header": a.repeat_header,
                  "top_k": a.top_k, "retriever": a.retriever,
                  "reranker": a.reranker, "candidate_k": a.candidate_k,
@@ -315,20 +343,24 @@ def main() -> None:
     print(f"■ 골든셋 — {loaded.summary()}\n")
 
     # ── 색인 ────────────────────────────────────────────────────────────
-    V, meta, by_id, excluded = load_index(EDITIONS, resolved)
+    editions = _corpus_documents()
+    V, meta, by_id, excluded = load_retrieval_population(editions, resolved)
     SEARCH = resolved.search_config()
-    print(f"■ 색인 — {resolved.index_run} · 표청커 {spec.table_chunker}"
-          f" · 반복헤더 {spec.repeat_header}"
-          f" · {V.shape[0]}청크 · {V.shape[1]}차원 · 판본 {len(EDITIONS)}개"
-          f" · **제외 {len(excluded)}건**(한도 초과)\n")
+    if V is None:
+        print(f"■ lexical population — {len(by_id)} reconstructed chunks; no vector artifact")
+    else:
+        print(f"■ 색인 — {resolved.index_run} · 표청커 {spec.table_chunker}"
+              f" · 반복헤더 {spec.repeat_header}"
+              f" · {V.shape[0]}청크 · {V.shape[1]}차원 · 판본 {len(editions)}개"
+              f" · **제외 {len(excluded)}건**(한도 초과)\n")
 
     # 🔴 색인과 같은 모델 (D-051). **recipe 의 embed_model** — 색인 행과의 대조는
     # 첫 질의에서 검색기 경계(`wiring.guard`)가 한다(모델이 다르면 선다)
-    emb = build_embedder(spec)
+    emb = build_embedder(spec) if spec.needs_dense_query() or spec.needs_sparse_query() else None
 
     # 색인에 gold 가 존재하는지 — `not_in_index` 를 가르는 근거
-    indexed = indexed_chunks(meta, by_id)
-    population = population_record(indexed, by_id)
+    indexed = lexical_chunks(by_id) if resolved.population_policy == LEXICAL_POPULATION else indexed_chunks(meta, by_id)
+    population = population_record(indexed, by_id, policy=resolved.population_policy)
     print(f"■ candidate population: {population}")
 
     def in_index(e) -> bool:
@@ -342,9 +374,10 @@ def main() -> None:
     # 🔴 `spec_from_args(a)` 를 **안 부른다** — 그 함수는 env 와 자기 기본값을 섞는다.
     # 구성은 위에서 `resolve()` 가 이미 만들었다
     # learned sparse 는 **필요할 때만** 읽는다 — 없는 색인에서 터지지 않게
-    sparse = (load_sparse(EDITIONS, meta, index_run=resolved.index_run)
+    sparse = (load_sparse(editions, meta, index_run=resolved.index_run)
               if spec.needs_sparse_query() else None)
-    retr = build_retriever(spec, V, meta, by_id, sparse=sparse, embedder=emb, search_config=SEARCH)
+    retr = build_retriever(spec, V, meta, by_id, sparse=sparse, embedder=emb, search_config=SEARCH,
+                           population_policy=resolved.population_policy)
     print(describe(spec, retr) + "\n")
 
     # 🔴 **질의에 무엇을 만들라고 할지는 스펙이 정한다.** sparse 가 필요 없으면 요청하지 않는다 —
@@ -356,6 +389,8 @@ def main() -> None:
 
     def embed_query(text: str) -> list[float]:
         """질의 임베딩. 색인과 같은 공간인지는 **검색기 경계**가 첫 질의에서 검사한다(`wiring.guard`)."""
+        if emb is None:
+            raise RuntimeError("lexical query must not request an embedding")
         q = emb.embed_query(text, QCONF)
         last_q["text"] = text
         return q
