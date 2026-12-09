@@ -88,6 +88,19 @@ def scan_one(path: pathlib.Path) -> dict:
         rec["config"] = cfg
         rec["label"] = d.get("_label")
         rec["metrics"] = d.get("_metrics")
+        rec["comparison_group"] = None
+        if kind == "eval" and "_run_evidence" in d:
+            from rag.contract.run_evidence import read_evaluation, comparison_key, object_digest
+            try:
+                _, verified = read_evaluation(path)
+                rec["comparison_group"] = object_digest(comparison_key(verified))
+            except (ValueError, OSError, KeyError, TypeError):
+                rec["config_known"] = False
+                rec["metrics"] = None
+        if d.get("_resolved", {}).get("index_run"):
+            rec["index_run"] = d["_resolved"]["index_run"]
+            rec["index_run_source"] = "recorded"
+            return rec
         # 🔴 **세 필드가 모두 명시돼 있을 때만 추론한다** (`[실측 2026-09-16]`).
         # 처음엔 없는 필드를 기본값으로 채웠는데, D-051 이전 런은 `table_chunker` 가 아예
         # 없어서 `record` 런이 **`block` 으로 채워지고 색인이 `R2` 로 나왔다** — 실제로는 `R2REC` 다.
@@ -149,7 +162,12 @@ def table(recs: list[dict]) -> None:
 
 def board(recs: list[dict]) -> None:
     """리더보드 — **구성이 확정된 것만.** 미확정 런은 비교에 쓸 수 없다."""
-    rs = [r for r in recs if r["config_known"] and r["kind"] == "eval" and r["metrics"]]
+    rs = [r for r in recs if r["config_known"] and r["kind"] == "eval" and r["metrics"] and r.get("comparison_group")]
+    groups = {r["comparison_group"] for r in rs}
+    if len(groups) > 1:
+        print("Multiple incompatible comparison groups; no global leaderboard. Use compare on matched runs.")
+        return
+    print("Only verified, comparable run records; rebuild store after new runs.")
     rs.sort(key=lambda r: (-(r["metrics"].get("passed") or 0),
                            -(r["metrics"].get("mrr") or 0)))
     print(f"{'#':>2s} {'run_id':28s} {'통과':>4s} {'MRR':>7s} {'Recall@5':>9s} "

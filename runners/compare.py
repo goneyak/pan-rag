@@ -99,9 +99,24 @@ def main() -> None:
     ap.add_argument("-a", "--label-a", default="A")
     ap.add_argument("-b", "--label-b", default="B")
     ap.add_argument("--k", default="5", choices=KS, help="어느 k 로 볼 것인가")
+    ap.add_argument("--legacy-descriptive", action="store_true", help="unverified historical counts only; no statistical inference")
     a = ap.parse_args()
 
-    A, B = load(a.run_a), load(a.run_b)
+    if a.legacy_descriptive:
+        A, B = load(a.run_a), load(a.run_b)
+        print("UNVERIFIED historical descriptive counts; last row per ID, no inference")
+        print(f"A: {len(A)} cases, B: {len(B)} cases, common: {len(set(A)&set(B))}")
+        return
+    from rag.contract.run_evidence import read_evaluation, require_comparable
+    A, sa = read_evaluation(a.run_a)
+    B, sb = read_evaluation(a.run_b)
+    require_comparable(sa, sb)
+    if set(A) != set(B) or not A:
+        raise ValueError("paired comparison requires identical nonempty cohorts")
+    print("A/B observed input match; runtime/model determinism not certified")
+    print("Retrieval hashes:", sa["_resolved"]["retrieval_hash"], sb["_resolved"]["retrieval_hash"])
+    if sa.get("_runtime_evidence") != sb.get("_runtime_evidence"):
+        print("WARNING: runtime evidence differs; differences are not attributable to one axis")
     common = sorted(set(A) & set(B))
     only_a, only_b = sorted(set(A) - set(B)), sorted(set(B) - set(A))
 
@@ -147,7 +162,7 @@ def main() -> None:
 
     # ── 3. 근거 회수 델타 ───────────────────────────────────────────────
     k = a.k
-    has_recall = all("recall_at" in A[c] and "recall_at" in B[c] for c in common)
+    has_recall = all(k in A[c].get("recall_at", {}) and k in B[c].get("recall_at", {}) for c in common)
     print(f"\n  ── 3. 근거 회수 델타 (Recall@{k} · D-030 ③) ──")
     if not has_recall:
         print("  ▲ 한쪽 런에 `recall_at` 이 없다 — Recall 도입 이전 런이다. **이 축은 못 잰다**")

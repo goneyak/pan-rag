@@ -37,16 +37,10 @@ METRICS = ["passed", "mrr", "recall@5", "all@10", "hit@1"]
 
 def load_run(path: Path) -> tuple[dict, dict]:
     """런 파일 → (case_id → 판정, 구성). **마지막 줄이 이긴다** — append 파일이다."""
-    cases: dict[str, dict] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        r = json.loads(line)
-        cases[r["case_id"]] = {"status": r["status"],
-                               "stage": r.get("failure_stage"),
-                               "rank": r.get("first_relevant_rank")}
-    side = path.with_name(path.name + ".spec.json")
-    spec = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
+    from rag.contract.run_evidence import read_evaluation
+    rows, spec = read_evaluation(path)
+    cases = {cid: {"status": row["status"], "stage": row.get("failure_stage"),
+                   "rank": row.get("first_relevant_rank")} for cid,row in rows.items()}
     return cases, spec
 
 
@@ -68,9 +62,12 @@ def main() -> None:
             print(f"🔴 구성 사이드카가 없다 — `{a.save}.spec.json`")
             print("   구성을 모르면 기준선이 **무엇의 기준선인지** 알 수 없다. 런을 다시 낸다")
             sys.exit(1)
-        base_path.write_text(json.dumps(
+        if base_path.exists() or base_path.is_symlink():
+            raise FileExistsError("baseline exists; choose a new --baseline path")
+        with base_path.open("x", encoding="utf-8") as dest:
+            dest.write(json.dumps(
             {"note": a.note, "source": a.save, "label": spec.get("_label"),
-             "spec": spec, "cases": cases}, ensure_ascii=False, indent=2), encoding="utf-8")
+             "spec": spec, "cases": cases}, ensure_ascii=False, indent=2))
         m = spec.get("_metrics", {})
         print(f"■ 기준선 고정 — `{spec.get('_label')}` · {len(cases)}문항")
         print(f"   {' · '.join(f'{k} {m.get(k)}' for k in METRICS if k in m)}")
@@ -91,6 +88,10 @@ def main() -> None:
     b_label, c_label = base.get("label"), spec.get("_label")
     print(f"■ 기준선 `{b_label}`" + (f" — {base['note']}" if base.get("note") else ""))
     print(f"■ 대상   `{c_label}`  ({a.run})")
+    from rag.contract.run_evidence import require_comparable
+    require_comparable(base["spec"], spec, same_recipe=True)
+    if set(base["cases"]) != set(cur) or not cur:
+        raise ValueError("regression requires identical nonempty cohorts")
     if b_label != c_label:
         print(f"\n🔴 **구성이 다르다.** 회귀 검사가 아니라 A/B 다 — `compare.py` 를 쓴다.")
         print(f"   기준선 {b_label}  vs  대상 {c_label}")

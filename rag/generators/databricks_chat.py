@@ -142,6 +142,9 @@ class DatabricksChatGenerator(GeneratorBase):
             pkg_source = "context_builder"
         ctx, meta = pkg.context, pkg.raw_meta()
         meta["context_builder"] = pkg_source
+        from rag.contract.run_evidence import delivered_record, digest
+        meta["delivered_fragments"] = delivered_record(pkg)
+        meta["rendered_context_sha256"] = digest(ctx.encode("utf-8"))
         gate = require_external(self.governance, destination="external_llm:generation",
                                 query=query, context=pkg.delivered_pairs())
         meta["egress"] = {"verdict": gate.verdict.value, **gate.stats}
@@ -159,6 +162,7 @@ class DatabricksChatGenerator(GeneratorBase):
         if "claude" not in self.model:
             payload["temperature"] = self.temperature
         body = json.dumps(payload).encode()
+        meta["request_sha256"] = digest(body)
         req = urllib.request.Request(
             serving_url(host, self.model), data=body,
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})

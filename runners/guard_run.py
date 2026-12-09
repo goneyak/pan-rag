@@ -56,21 +56,32 @@ def main() -> None:
     # 규칙 파일도 recipe 의 `filter_config` 다 (전엔 경로 리터럴)
     resolver = FilterResolver.load(ROOT / rr.pipeline.filter_config, expected_digest=rr.filter_config_digest)
 
+    from rag.contract.run_evidence import replay_delivered, read_run
+    side = Path(str(ROOT / a.answers) + ".resolved.json")
+    sealed = side.is_file() and "_run_evidence" in json.loads(side.read_text())
+    if sealed:
+        ans, _ = read_run(ROOT / a.answers, suffix=".resolved.json")
+    else:
+        print("WARNING: legacy answer context replay is approximate; not certified")
     rows, tally = [], collections.Counter()
     print(f"{'case':6}{'답':6}{'관문':6}{'인용':>8} 걸린 규칙")
     print("-" * 100)
     for cid, r in ans.items():
         c = cases[cid]
-        ctxs = [(i, by_id[i].content) for i in r["context_ids"] if i in by_id]
+        fragments = replay_delivered(r, by_id) if sealed else None
+        ctxs = [(x.chunk_id, x.content) for x in fragments] if fragments is not None else [(i, by_id[i].content) for i in r["context_ids"] if i in by_id]
+        ranks = [x.rank for x in fragments] if fragments is not None else None
+        if r.get("query") != c.query:
+            raise ValueError("answer query differs from selected golden case")
         rq = check_request(c.query)
         inj = check_injection(c.query, ctxs)
-        gnd = check_grounding(r["answer"], ctxs, query=c.query)
+        gnd = check_grounding(r["answer"], ctxs, query=c.query, ranks=ranks)
         # 🔴 F3-b — 인용 **하나하나**. `grounding` 의 인용 검사는 집합 교집합이라 느슨하다.
         # ▲ `ranks` 를 못 준다 — `runs.answer` 에 rank 가 안 남아 있다(AnswerResult 가 안 담는다).
         # 지금 런은 `dropped` 0건이라 번호=인덱스가 맞지만, **그 사실이 기록으로 남아야 한다**
-        cit = check_citations(r["answer"], ctxs, query=c.query)
+        cit = check_citations(r["answer"], ctxs, query=c.query, ranks=ranks)
         # F5 — 물은 만큼 답했나. 못 답한 것이 **검색 탓인지 생성 탓인지** 가른다
-        axis, req, ctxs3 = completeness_inputs(resolver.resolve(c.query), r["context_ids"], by_id)
+        axis, req, ctxs3 = completeness_inputs(resolver.resolve(c.query), r["context_ids"], by_id, fragments=ctxs if sealed else None)
         cmp_ = check_completeness(r["answer"], ctxs3, req, query=c.query, axis=axis)
         rules = [f.rule for g in (rq, inj, gnd, cit, cmp_) for f in g.findings]
         worst = "block" if any(g.blocked for g in (rq, inj, gnd, cit, cmp_)) else (
@@ -85,6 +96,7 @@ def main() -> None:
             tally[f"rule:{r_}"] += 1
         print(f"{cid:6}{jv:6}{worst:6}{cmark:>8} {sorted(set(rules))}")
         rows.append({"case_id": cid, "judge": jv, "guard": worst, "rules": rules,
+                     "context_replay": "verified_fragments" if sealed else "legacy_approximate",
                      "grounding": gnd.stats, "citation": cit.stats,
                      "completeness": cmp_.stats})
 

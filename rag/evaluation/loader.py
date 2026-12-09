@@ -46,6 +46,7 @@ class LoadResult(StrictModel):
     #: *"판을 안 올리고 고치는 것"* 이다. 라벨은 사람이 쓰므로 안 올릴 수 있지만
     #: 해시는 **고치는 순간 바뀐다** — 그래서 이쪽이 판정 근거다
     golden_hash: str | None = None
+    golden_sha256: str | None = None  # full digest alongside the historical short hash
     #: 사람이 붙인 판 이름. `<골든셋>.version` 파일 한 줄에서 읽는다.
     #: **없으면 `None`** — *"판이 선언되지 않았다"* 이지 *"판이 없다"* 가 아니다
     golden_version: str | None = None
@@ -96,6 +97,10 @@ def load_golden(
     raw = path.read_bytes()
     rows = [json.loads(l) for l in raw.decode("utf-8").splitlines() if l.strip()]
     cases = [GoldenCase(**r) for r in rows]
+    if len({c.case_id for c in cases}) != len(cases):
+        raise ValueError("duplicate golden case ID")
+    if min_status not in _ORDER:
+        raise ValueError("minimum status must be active")
 
     # 🔴 **판을 여기서 붙인다** — 읽는 자리가 하나이므로 빠뜨릴 수 없다.
     # 러너마다 붙이게 하면 **어떤 런은 판이 없고 어떤 런은 있다**
@@ -103,6 +108,7 @@ def load_golden(
     result = LoadResult(
         total=len(cases),
         golden_hash="sha256:" + hashlib.sha256(raw).hexdigest()[:16],
+        golden_sha256="sha256:" + hashlib.sha256(raw).hexdigest(),
         golden_version=(vfile.read_text(encoding="utf-8").strip() or None)
         if vfile.is_file() else None)
     excluded: dict[str, int] = {}
