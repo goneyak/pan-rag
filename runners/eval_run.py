@@ -169,18 +169,21 @@ def load_index(editions: list[str], resolved):
     return np.vstack(Vs), meta, by_id, excluded
 
 
-def load_retrieval_population(editions: list[str], resolved):
+def load_retrieval_population(editions: list[str], resolved, *, parsed_dir: Path | None = None):
     """Explicitly select vector-backed or reconstructed lexical candidates."""
     if resolved.population_policy != LEXICAL_POPULATION:
+        if parsed_dir is not None:
+            raise ValueError("custom parsed directory is supported only for lexical population")
         return load_index(editions, resolved)
-    from _corpus import load_artifact, CorpusEmpty
-    from chunk_probe import probe
+    from _corpus import load_lexical_document, lexical_document_metadata, CorpusEmpty
+    from rag.chunkers import build_chunks
     if not editions or len(set(editions)) != len(editions):
         raise CorpusEmpty("lexical documents must be nonempty and unique")
     by_id = {}
+    metadata = lexical_document_metadata(parsed_dir)
     for ed in editions:
-        art = load_artifact(ed, warn_drift=False)
-        chunks = probe(ed, chunk_args=resolved.chunk_args())[0].chunks
+        art, elements, outline = load_lexical_document(ed, parsed_dir=parsed_dir, metadata=metadata)
+        chunks = build_chunks(elements, outline, **resolved.chunk_args()).chunks
         if not chunks:
             raise ValueError(f"lexical document produced no chunks: {ed}")
         for c in chunks:
@@ -229,6 +232,8 @@ def main() -> None:
     # recipe 가 아니다 — 구성이 아니라 *무엇으로 채점하나* 다
     ap.add_argument("--recipe", required=True,
                     help="recipe id(`recipes/<id>.json`) 또는 경로. 예: mgmt-slides-v1")
+    ap.add_argument("--parsed-dir", default=None, type=Path,
+                    help="explicit parsed corpus directory (lexical mode only)")
     ap.add_argument("--population-policy", default=None, choices=POPULATION_POLICIES,
                     help="indexed-candidates-v1 (default) or model-free lexical-reconstructed-v1")
     ap.add_argument("--index-run", default=None,
@@ -240,7 +245,7 @@ def main() -> None:
     ap.add_argument("--table-chunker", default=None, choices=["block", "record", "both"])
     ap.add_argument("--repeat-header", default=None, choices=["on", "off"])
     # ▲ 전엔 기본값이 **없는 파일**(`corpus/golden.jsonl`)이라 명시 없이는 못 돌았다 `[09-28 실측]`
-    ap.add_argument("--golden", default=str(ROOT / "corpus" / "golden" / "cases.migrated.jsonl"),
+    ap.add_argument("--golden", default=None,
                     help="골든셋 JSONL. 판 이름은 <파일>.version 에서 읽는다")
     ap.add_argument("--top-k", type=int, default=None)
     ap.add_argument("--pass-at", type=int, default=5)
@@ -304,6 +309,9 @@ def main() -> None:
     ap.add_argument("--mmr-sim", default=None, choices=["content", "meta"],
                     help="content=내용 코사인 · meta=판본 일치(판본 커버리지를 넓힌다)")
     a = ap.parse_args()
+    if a.parsed_dir is not None and (not a.golden or not a.out):
+        ap.error("--parsed-dir requires explicit --golden and --out")
+    a.golden = a.golden or str(ROOT / "corpus" / "golden" / "cases.migrated.jsonl")
 
     # ── 구성 — **recipe 하나에서 푼다** (P0-2 2b) ──────────────────────────
     # CLI 이름 → PipelineSpec 축. **이름이 다른 건 `filter` 하나뿐이다**
@@ -322,9 +330,12 @@ def main() -> None:
     resolved = resolve_recipe(a.recipe, overrides=overrides, runner="eval",
                               runtime={"golden": str(a.golden), "split": a.split,
                                        "min_status": a.min_status, "pass_at": a.pass_at,
-                                       "out": a.out or None})
+                                       "out": a.out or None,
+                                       "parsed_dir": str(a.parsed_dir.resolve()) if a.parsed_dir is not None else None})
     spec = resolved.pipeline_for("eval")
     top_k = spec.top_k
+    if a.parsed_dir is not None and resolved.population_policy != LEXICAL_POPULATION:
+        ap.error("--parsed-dir requires lexical population")
 
     # ── 골든셋 ──────────────────────────────────────────────────────────
     split = CaseSplit(a.split)
@@ -338,13 +349,14 @@ def main() -> None:
                          unlock_heldout=bool(a.unlock_reason.strip()),
                          unlock_reason=a.unlock_reason or None,
                          # 경로는 **호출자가 준다** — 범용 코드가 코퍼스 자리를 알면 안 된다
-                         unlock_log=ROOT / "corpus" / "unlocks.jsonl")
+                         unlock_log=(a.parsed_dir.parent if a.parsed_dir is not None else ROOT / "corpus") / "unlocks.jsonl")
     print(f"■ split — {split.value}")
     print(f"■ 골든셋 — {loaded.summary()}\n")
 
     # ── 색인 ────────────────────────────────────────────────────────────
-    editions = _corpus_documents()
-    V, meta, by_id, excluded = load_retrieval_population(editions, resolved)
+    from _corpus import documents
+    editions = documents(parsed_dir=a.parsed_dir) if a.parsed_dir is not None else _corpus_documents()
+    V, meta, by_id, excluded = load_retrieval_population(editions, resolved, parsed_dir=a.parsed_dir)
     SEARCH = resolved.search_config()
     if V is None:
         print(f"■ lexical population — {len(by_id)} reconstructed chunks; no vector artifact")

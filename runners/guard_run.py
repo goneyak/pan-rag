@@ -26,6 +26,7 @@ from golden_selection import (add_golden_selection_args,          # noqa: E402
                               golden_selection_from_args)
 from rag.guards import (check_citations, check_completeness,              # noqa: E402
                         check_grounding, check_injection, check_request)
+from rag.pipeline.runner import completeness_inputs
 from rag.query import FilterResolver                                      # noqa: E402
 from eval_run import EDITIONS, load_index                                 # noqa: E402
 from wiring import resolve_from_run                                       # noqa: E402
@@ -69,10 +70,8 @@ def main() -> None:
         # 지금 런은 `dropped` 0건이라 번호=인덱스가 맞지만, **그 사실이 기록으로 남아야 한다**
         cit = check_citations(r["answer"], ctxs, query=c.query)
         # F5 — 물은 만큼 답했나. 못 답한 것이 **검색 탓인지 생성 탓인지** 가른다
-        req = next((f.values for f in resolver.resolve(c.query).filters
-                    if f.axis == "edition"), [])
-        ctxs3 = [(i, by_id[i].content, by_id[i].edition) for i in r["context_ids"] if i in by_id]
-        cmp_ = check_completeness(r["answer"], ctxs3, req, query=c.query)
+        axis, req, ctxs3 = completeness_inputs(resolver.resolve(c.query), r["context_ids"], by_id)
+        cmp_ = check_completeness(r["answer"], ctxs3, req, query=c.query, axis=axis)
         rules = [f.rule for g in (rq, inj, gnd, cit, cmp_) for f in g.findings]
         worst = "block" if any(g.blocked for g in (rq, inj, gnd, cit, cmp_)) else (
             "warn" if rules else "pass")

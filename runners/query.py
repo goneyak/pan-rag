@@ -18,11 +18,12 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from _boot import ROOT                                            # noqa: F401,E402
 
 from eval_run import _corpus_documents, load_retrieval_population                         # noqa: E402
-from rag.indexes.population import POPULATION_POLICIES
+from rag.indexes.population import POPULATION_POLICIES, LEXICAL_POPULATION
 from rag.pipeline import QueryPipeline                            # noqa: E402
 from rag.retrievers import IncompatibleArtifact  # noqa: E402
 from rag.context.citation import format_location                    # noqa: E402  위치 표시는 렌더러 한 곳 (P-064 ⑦)
@@ -37,6 +38,7 @@ def main() -> None:
     # 알고리즘 인자 — **default=None**. 준 것만 recipe 를 덮는다
     ap.add_argument("--top-k", type=int, default=None)
     ap.add_argument("--index-run", default=None)
+    ap.add_argument("--parsed-dir", default=None, type=Path)
     ap.add_argument("--population-policy", default=None, choices=POPULATION_POLICIES)
     ap.add_argument("--retriever", default=None, choices=["dense", "bm25", "hybrid", "sparse_vec", "hybrid_sparse"])
     a = ap.parse_args()
@@ -44,12 +46,17 @@ def main() -> None:
     r = resolve_recipe(a.recipe, runner="query",
                        overrides={"top_k": a.top_k, "index_run": a.index_run,
                                   "population_policy": a.population_policy, "retriever": a.retriever},
-                       runtime={"query": a.query})
+                       runtime={"query": a.query,
+                                "parsed_dir": str(a.parsed_dir.resolve()) if a.parsed_dir is not None else None})
     spec, search = r.pipeline_for("query"), r.search_config()
 
     # 🔴 색인을 **recipe 로** 읽는다 — 청크 재생성 · build_hash · input_hash 대조가 여기서 걸린다
     require_sparse_support(spec, "query")
-    V, meta, by_id, _ = load_retrieval_population(_corpus_documents(), r)
+    if a.parsed_dir is not None and r.population_policy != LEXICAL_POPULATION:
+        ap.error("--parsed-dir requires lexical population")
+    from _corpus import documents
+    editions = documents(parsed_dir=a.parsed_dir) if a.parsed_dir is not None else _corpus_documents()
+    V, meta, by_id, _ = load_retrieval_population(editions, r, parsed_dir=a.parsed_dir)
     emb = build_embedder(spec) if spec.needs_dense_query() or spec.needs_sparse_query() else None
     retr = build_retriever(spec, V, meta, by_id, embedder=emb, search_config=search,
                            population_policy=r.population_policy)
