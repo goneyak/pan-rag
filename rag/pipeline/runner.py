@@ -25,7 +25,7 @@ def axis_value(chunk, field: str):
     return v if v is not None else getattr(chunk, field, None)
 
 
-def completeness_inputs(plan, chunk_ids: list[str], chunks: dict):
+def completeness_inputs(plan, chunk_ids: list[str], chunks: dict, *, fragments=None):
     """완성도 관문에 넘길 `(축 이름, 요구 값, 컨텍스트)`.
 
     🔴 **축 이름을 박지 않는다** `[2026-09-17]`. 전에는 `f.axis == "edition"` 과
@@ -41,8 +41,10 @@ def completeness_inputs(plan, chunk_ids: list[str], chunks: dict):
     if len(plan.filters) != 1:
         return (plan.filters[0].axis if plan.filters else "unknown"), [], []
     f = plan.filters[0]
-    ctx = [(cid, chunks[cid].content, axis_value(chunks[cid], f.field))
-           for cid in chunk_ids if cid in chunks]
+    pairs = ([(cid, chunks[cid].content) for cid in chunk_ids if cid in chunks]
+             if fragments is None else fragments)
+    ctx = [(cid, text, axis_value(chunks[cid], f.field))
+           for cid, text in pairs if cid in chunks]
     return f.axis, f.values, ctx
 
 
@@ -204,12 +206,23 @@ class QueryPipeline:
         # 🔴 **층 10 이 후보를 고른다** `[09-21]` — 전엔 `hits[:sp.context_k]` 가
         # 이 함수에 **두 번**(관문용·생성용) 있었다. 선택 규칙이 두 벌이면 곧 갈라진다
         from rag.context import ContextBuilder
-        pkg = ContextBuilder(context_k=sp.context_k,
-                             max_context_chars=sp.max_context_chars).build(hits, self.chunks)
+        from rag.context.builder import MissingContextError
+        try:
+            pkg = ContextBuilder(context_k=sp.context_k,
+                                 max_context_chars=sp.max_context_chars).build(hits, self.chunks)
+        except MissingContextError:
+            tr.add(SpanKind.GUARDRAIL, "injection_context", skipped=True)
+            tr.add(SpanKind.GUARDRAIL, "egress",
+                   attrs={"verdict": "block", "rules": ["missing_authoritative_chunk"]})
+            tr.add(SpanKind.LLM, "generate", skipped=True,
+                   attrs={"skipped_by": "egress", "reason": "missing_authoritative_chunk"})
+            return tr
         # E6 근거 인젝션 → 생성 → F4 근거 일치
         # ▲ 관문은 **선택된 후보 전체**를 본다 — 예산에 밀려 빠진 것도 이미 우리 손을 떠날
-        # 후보였다. `self.chunks` 에 없는 것은 본문이 빈 문자열이라 그대로 통과한다
-        ctx = [(cid, txt) for cid, txt in pkg.as_pairs() if cid in self.chunks]
+        # 후보였다. 미확인 청크는 위에서 차단한다. 사후 검증은 실제 전달 본문만 본다.
+        ctx = pkg.as_pairs()
+        delivered = pkg.delivered_pairs()
+        ranks = [c.rank for c in pkg.delivered]
         from rag.guards import check_grounding, check_injection
         with tr.timer(SpanKind.GUARDRAIL, "injection_context", n_in=len(ctx)) as s:
             g = check_injection("", ctx)
@@ -230,7 +243,7 @@ class QueryPipeline:
                           "reason": eg.findings[0].detail if eg.findings else "blocked"})
             return tr
 
-        cc = pkg.items          # 🔴 **위에서 이미 골랐다** — 여기서 다시 고르지 않는다
+        cc = pkg.delivered      # 실제 전달 조각
         with tr.timer(SpanKind.LLM, self.spec.generator_model, n_in=len(cc)) as s:
             ar = self.generator.generate(query, pkg, case_id=run_id)
             tr.answer = ar.answer
@@ -241,7 +254,7 @@ class QueryPipeline:
                        "estimated_tokens": pkg.estimated_tokens}
 
         with tr.timer(SpanKind.GUARDRAIL, "grounding") as s:
-            g = check_grounding(tr.answer or "", ctx, query=query)
+            g = check_grounding(tr.answer or "", delivered, query=query, ranks=ranks)
             s.attrs = {"verdict": g.verdict.value, "rules": [f.rule for f in g.findings],
                        **g.stats}
 
@@ -250,12 +263,8 @@ class QueryPipeline:
         # 걸려 근거가 버려지면(`dropped`) 번호가 건너뛴다 — 인덱스로 대조하면 **엉뚱한
         # 근거와 맞춰본다.** 여기서만 rank 를 알 수 있으므로 여기서 넘겨야 한다
         from rag.guards import check_citations
-        used = ar.context_ids or [c.chunk_id for c in cc]
-        rank_by_id = {c.chunk_id: c.rank for c in cc}
-        cited = [(cid, self.chunks[cid].content) for cid in used if cid in self.chunks]
-        ranks = [rank_by_id[cid] for cid in used if cid in self.chunks]
-        with tr.timer(SpanKind.GUARDRAIL, "citation", n_in=len(cited)) as s:
-            gc = check_citations(tr.answer or "", cited, ranks=ranks, query=query)
+        with tr.timer(SpanKind.GUARDRAIL, "citation", n_in=len(delivered)) as s:
+            gc = check_citations(tr.answer or "", delivered, ranks=ranks, query=query)
             s.attrs = {"verdict": gc.verdict.value, "rules": [f.rule for f in gc.findings],
                        **gc.stats}
 
@@ -273,7 +282,7 @@ class QueryPipeline:
         # ⇒ 축 이름도 **어느 필드를 볼지도 설정이 이미 선언한다** (`ResolvedFilter.axis`·`.field`).
         plan = self._resolver.resolve(query)
         axis_name, required, c3 = completeness_inputs(
-            plan, [h.chunk_id for h in hits[:sp.context_k]], self.chunks)
+            plan, list(pkg.included_ids), self.chunks, fragments=delivered)
         with tr.timer(SpanKind.GUARDRAIL, "completeness", n_in=len(required)) as s:
             gm = check_completeness(tr.answer or "", c3, required,
                                     axis=axis_name, query=query)

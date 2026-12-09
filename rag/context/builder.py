@@ -54,8 +54,10 @@ class ContextPackage:
 
     context: str
     #: `context_k` 로 고른 **후보 전체**. 예산에 밀려 빠진 것도 들어 있다 —
-    #: 인용 관문이 `rank` 를 여기서 읽는다
+    #: 사전 검사에만 사용한다. 사후 검증은 delivered 를 사용한다
     items: tuple[ContextChunk, ...]
+    #: Exact body fragments rendered into context, preserving original retrieval ranks.
+    delivered: tuple[ContextChunk, ...]
     included_ids: tuple[str, ...]
     dropped_ids: tuple[str, ...]
     truncated_ids: tuple[str, ...]
@@ -69,10 +71,17 @@ class ContextPackage:
         """관문(인젝션·반출)이 보는 형태. **선택 규칙을 다시 적용하지 않는다.**"""
         return [(c.chunk_id, c.content) for c in self.items]
 
+    def delivered_pairs(self) -> list[tuple[str, str]]:
+        return [(c.chunk_id, c.content) for c in self.delivered]
+
     def raw_meta(self) -> dict[str, Any]:
         """기존 `AnswerResult.raw_meta` 와 **같은 모양** — 런 파일 형식을 바꾸지 않는다."""
         return {"used": list(self.included_ids), "dropped": list(self.dropped_ids),
                 "truncated": list(self.truncated_ids), "context_chars": self.context_chars}
+
+
+class MissingContextError(ValueError):
+    """A selected retrieval hit has no authoritative source chunk."""
 
 
 @registry.register("context_builder", "budget_chars")
@@ -91,18 +100,17 @@ class ContextBuilder:
     def select(self, hits: Sequence, chunks_by_id: Mapping) -> tuple[ContextChunk, ...]:
         """`context_k` 만큼 고르고 청크 본문을 붙인다. **선택 규칙은 여기 한 곳이다.**
 
-        ▲ 본문을 못 찾으면 `content_preview` 로 떨어진다 — 기존 동작 그대로다.
+        본문을 못 찾으면 미검증 preview 를 전송하지 않고 실패한다.
         """
         out = []
         for h in hits[:self.context_k]:
             c = chunks_by_id.get(h.chunk_id)
+            if c is None:
+                raise MissingContextError("selected hit has no authoritative source chunk")
             out.append(ContextChunk(
                 rank=h.rank, chunk_id=h.chunk_id,
-                content=c.content if c else h.content_preview,
-                edition=c.edition if c else getattr(h, "edition", None),
-                lane=c.lane.value if c else None,
-                # 위치 정본(P-064). 본문을 못 찾으면 범위도 모른다 — None 이 정상이다
-                span=c.span if c else None))
+                content=c.content, edition=c.edition,
+                lane=c.lane.value, span=c.span))
         return tuple(out)
 
     # ── 조립 ─────────────────────────────────────────────────────────────
@@ -113,6 +121,7 @@ class ContextBuilder:
         다시 쓰면 *"전후 동일"* 을 보증할 수 없다.
         """
         parts, used, total, dropped, truncated = [], [], 0, [], []
+        delivered = []
         for c in items:
             # 🔴 위치 표시는 렌더러 한 곳 — 여기서 page_start 를 직접 해석하지 않는다 (P-064 ⑦).
             # PDF(`unit=page`)는 전과 같은 `p.N`, HTML 은 `dom …`, 모르면 `위치 미상`
@@ -126,11 +135,12 @@ class ContextBuilder:
                 body = body[:room]
                 truncated.append(c.chunk_id)
             parts.append(f"{head}\n{body}")
+            delivered.append(c.model_copy(update={"content": body}))
             used.append(c.chunk_id)
             total += len(body)
         ctx = "\n\n".join(parts)
         return ContextPackage(
-            context=ctx, items=tuple(items),
+            context=ctx, items=tuple(items), delivered=tuple(delivered),
             included_ids=tuple(used), dropped_ids=tuple(dropped),
             truncated_ids=tuple(truncated), context_chars=total,
             estimated_tokens=estimate_tokens(ctx))
