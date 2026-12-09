@@ -38,6 +38,7 @@ from typing import Any
 from pydantic import ConfigDict, Field
 
 from rag.paths import PROJECT_ROOT
+from rag.indexes.population import POPULATION_POLICY, LEXICAL_POPULATION, POPULATION_POLICIES
 from rag.pipeline.spec import PipelineSpec
 from rag.schema.document import StrictModel
 
@@ -45,7 +46,7 @@ RECIPES_DIR = PROJECT_ROOT / "recipes"
 
 #: `PipelineSpec` 밖에 있지만 **실행 정체성**인 축. override 로 바꿀 수 있다.
 #: ▲ `index_run` 은 색인 **접두어**다(`index/{run}-{문서}`). 디렉터리 이름이 아니다
-EXTRA_AXES = ("index_run",)
+EXTRA_AXES = ("index_run", "population_policy")
 
 #: 🔴 **생성 층 축** — `retrieval_hash` 에서 뺀다 (2c). 생성 설정만 다른 두 구성의 검색 부분이
 #: 같은지를 생성 설정과 섞지 않고 답하기 위해서다
@@ -172,6 +173,7 @@ class ResolvedRecipe(StrictModel):
     # `None` = recipe 가 생성 층을 선언하지 않았다. 생성 러너는 이걸 요구하고 **선다**
     planner: PlannerSpec | None = None
     # `None` = 활성 planner 정책 없음 = 규칙 0 (P0-8a 동작). 🔴 None 이면 **해시에 안 든다** — 옛 런과 같은 구성이다
+    population_policy: str = POPULATION_POLICY
     filter_config_digest: str | None = None
     overrides: dict[str, Any] = Field(default_factory=dict)
     # 🔴 recipe 와 **다르게** 돈 축. 비어 있으면 recipe 그대로다 — 인수조건 9 가 여길 본다
@@ -202,6 +204,8 @@ class ResolvedRecipe(StrictModel):
         if self.filter_config_digest is not None:
             identity.update(identity_scheme="policy-content-v1",
                             filter_config_digest=self.filter_config_digest)
+        if self.population_policy != POPULATION_POLICY:
+            identity["population_policy"] = self.population_policy
         return identity
 
     @property
@@ -220,6 +224,8 @@ class ResolvedRecipe(StrictModel):
                 identity["planner"] = self.planner.model_dump()
             if self.filter_config_digest is not None:
                 identity["filter_config_digest"] = self.filter_config_digest
+        if self.population_policy != POPULATION_POLICY:
+            identity["population_policy"] = self.population_policy
         return identity
 
     @staticmethod
@@ -261,6 +267,8 @@ class ResolvedRecipe(StrictModel):
         """러너가 실행할 스펙 — **모드만** 채운다. 구성은 그대로다."""
         if mode not in RUN_MODES:
             raise RecipeResolutionError(f"모르는 실행 모드 {mode} — {sorted(RUN_MODES)}")
+        if self.population_policy == LEXICAL_POPULATION and mode not in ("query", "eval"):
+            raise RecipeResolutionError(f"lexical population is not supported by {mode}")
         spec = self.pipeline.model_copy(update={"generate": RUN_MODES[mode]})
         spec._filter_config_digest = self.filter_config_digest
         return spec
@@ -304,6 +312,7 @@ class ResolvedRecipe(StrictModel):
             "resolved_contract_version": self.contract_version,
             "identity_scheme": "policy-content-v1" if (self.planner is not None or self.filter_config_digest is not None) else "legacy-v2",
             "filter_config_digest": self.filter_config_digest,
+            "population_policy": self.population_policy,
             "legacy_resolved_hash": self.legacy_resolved_hash,
             "recipe_id": self.recipe_id,
             "recipe_sha256": self.recipe_sha256,
@@ -441,6 +450,12 @@ def resolve(recipe: dict[str, Any] | str | Path, *,
     except ValueError as e:                       # pydantic ValidationError 포함
         raise RecipeResolutionError(f"{rid}: 구성이 스키마를 못 넘었다 — {e}") from e
     pipeline.assert_order_valid()
+    population = given.get("population_policy", recipe.get("population_policy", POPULATION_POLICY))
+    if population not in POPULATION_POLICIES:
+        raise RecipeResolutionError(f"unknown population policy: {population}")
+    if population == LEXICAL_POPULATION and (
+            pipeline.retriever != "bm25" or pipeline.reranker != "none" or pipeline.mmr):
+        raise RecipeResolutionError("lexical population requires bm25, no reranker and no MMR")
 
     built: dict[str, Any] = {}
     for b, schema in BLOCKS.items():
@@ -495,6 +510,7 @@ def resolve(recipe: dict[str, Any] | str | Path, *,
 
     # 🔴 **recipe 와 값이 같은 override 는 지운다** — "바꾼 축" 만 남아야 diff 가 읽힌다
     base = {**config, "index_run": recipe["index_run"],
+            "population_policy": recipe.get("population_policy", POPULATION_POLICY),
             **{f"{b}.{k}": v for b, raw in raw_blocks.items() for k, v in (raw or {}).items()}}
     changed = {k: v for k, v in given.items() if base.get(k) != v}
 
@@ -508,6 +524,6 @@ def resolve(recipe: dict[str, Any] | str | Path, *,
         raise RecipeResolutionError(f"{rid}: cannot read filter configuration: {exc}") from exc
 
     return ResolvedRecipe(recipe_id=rid, recipe_sha256=recipe_sha256, index_run=index_run,
-                          pipeline=pipeline, filter_config_digest=filter_digest,
+                          pipeline=pipeline, filter_config_digest=filter_digest, population_policy=population,
                           overrides=changed, runtime=dict(runtime or {}),
                           **built)

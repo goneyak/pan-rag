@@ -21,7 +21,8 @@ import sys
 
 from _boot import ROOT                                            # noqa: F401,E402
 
-from eval_run import EDITIONS, load_index                         # noqa: E402
+from eval_run import _corpus_documents, load_retrieval_population                         # noqa: E402
+from rag.indexes.population import POPULATION_POLICIES
 from rag.pipeline import QueryPipeline                            # noqa: E402
 from rag.retrievers import IncompatibleArtifact  # noqa: E402
 from rag.context.citation import format_location                    # noqa: E402  위치 표시는 렌더러 한 곳 (P-064 ⑦)
@@ -36,20 +37,26 @@ def main() -> None:
     # 알고리즘 인자 — **default=None**. 준 것만 recipe 를 덮는다
     ap.add_argument("--top-k", type=int, default=None)
     ap.add_argument("--index-run", default=None)
+    ap.add_argument("--population-policy", default=None, choices=POPULATION_POLICIES)
+    ap.add_argument("--retriever", default=None, choices=["dense", "bm25", "hybrid", "sparse_vec", "hybrid_sparse"])
     a = ap.parse_args()
 
     r = resolve_recipe(a.recipe, runner="query",
-                       overrides={"top_k": a.top_k, "index_run": a.index_run},
+                       overrides={"top_k": a.top_k, "index_run": a.index_run,
+                                  "population_policy": a.population_policy, "retriever": a.retriever},
                        runtime={"query": a.query})
     spec, search = r.pipeline_for("query"), r.search_config()
 
     # 🔴 색인을 **recipe 로** 읽는다 — 청크 재생성 · build_hash · input_hash 대조가 여기서 걸린다
-    V, meta, by_id, _ = load_index(EDITIONS, r)
-    require_sparse_support(spec, "query")      # 🔴 연결 안 한 조합은 artifact 오류 전에 선다 (R02)
-    emb = build_embedder(spec)                       # 🔴 색인과 같은 모델 (D-051)
-    retr = build_retriever(spec, V, meta, by_id, embedder=emb, search_config=search)
+    require_sparse_support(spec, "query")
+    V, meta, by_id, _ = load_retrieval_population(_corpus_documents(), r)
+    emb = build_embedder(spec) if spec.needs_dense_query() or spec.needs_sparse_query() else None
+    retr = build_retriever(spec, V, meta, by_id, embedder=emb, search_config=search,
+                           population_policy=r.population_policy)
 
     def embed_query(text: str) -> list[float]:
+        if emb is None:
+            raise RuntimeError("lexical query must not request an embedding")
         return emb.embed_query(text, search)     # 호환 검사는 검색기 경계가 한다 (`wiring.guard`)
 
     pipe = QueryPipeline(spec, root=ROOT, planner=build_planner(r), build_retriever=lambda _s: retr,
@@ -62,7 +69,7 @@ def main() -> None:
 
     # ── 출력 ────────────────────────────────────────────────────────────
     print(f"\n■ {describe(spec, retr)}")
-    print(f"■ 질의 {a.query!r} · 색인 {r.index_run} · top_k {spec.top_k}\n")
+    print(f"■ 질의 {a.query!r} · population {r.population_policy} · top_k {spec.top_k}\n")
     for h in tr.hits[:spec.top_k]:
         c = by_id.get(h.chunk_id)
         path = " > ".join(c.section_path) if c and c.section_path else "(섹션 없음)"

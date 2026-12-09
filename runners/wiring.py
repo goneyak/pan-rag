@@ -30,7 +30,7 @@ from typing import Any
 
 from _boot import ROOT                                            # noqa: F401,E402
 
-from rag.indexes.population import indexed_chunks
+from rag.indexes.population import indexed_chunks, lexical_chunks, POPULATION_POLICY, LEXICAL_POPULATION
 from rag.pipeline import PipelineSpec                                   # noqa: E402
 from rag.retrievers import (BM25Retriever, DecomposedRetriever,         # noqa: E402
                             DedupedRetriever, DenseExactRetriever,
@@ -202,7 +202,8 @@ def build_dense(V, meta, by_id, *, embedder, search_config: dict[str, Any] | Non
 
 def build_retriever(spec: PipelineSpec, V, meta, by_id, *, strict: bool = True,
                     sparse: list[dict] | None = None, embedder=None,
-                    search_config: dict[str, Any] | None = None, allow_unchecked: bool = False):
+                    search_config: dict[str, Any] | None = None, allow_unchecked: bool = False,
+                    population_policy: str = POPULATION_POLICY):
     """스펙 → 조립된 검색기. **순서는 `stage_order()` 와 같다.**
 
     `strict` 면 리랭커를 못 쓸 때 즉시 죽는다 — 조용히 리랭커 없이 진행하지 않는다.
@@ -216,8 +217,19 @@ def build_retriever(spec: PipelineSpec, V, meta, by_id, *, strict: bool = True,
     `check_compatible` 을 몰라도 된다. `allow_unchecked=True` 는 **테스트 전용**이다(AST 테스트가 지킨다).
     """
     # Controlled vector-backed comparison: one candidate membership for every leaf and wrapper.
-    by_id = indexed_chunks(meta, by_id)
-    dense = _dense(V, meta, by_id)
+    if population_policy == LEXICAL_POPULATION:
+        if (spec.retriever != "bm25" or spec.reranker != "none" or spec.mmr
+                or V is not None or meta is not None or sparse is not None or embedder is not None):
+            raise ValueError("lexical population requires BM25 without vector/model dependencies")
+        by_id = lexical_chunks(by_id)
+    elif population_policy == POPULATION_POLICY:
+        if V is None or meta is None:
+            raise ValueError("indexed population requires vector artifacts")
+        by_id = indexed_chunks(meta, by_id)
+    else:
+        raise ValueError(f"unknown population policy: {population_policy}")
+    # BM25 has no reason to instantiate the dense leaf.
+    dense = _dense(V, meta, by_id) if spec.needs_dense_query() else None
 
     def _sparse_vec():
         if sparse is None:
@@ -297,7 +309,7 @@ def build_retriever(spec: PipelineSpec, V, meta, by_id, *, strict: bool = True,
     assert_wiring_matches_spec(spec, r)     # 🔴 조립 직후 대조한다. 돌기 전에 터진다
     if allow_unchecked and embedder is None:
         return r                            # 테스트·장난감 — 실행 러너는 여기 못 온다
-    return guard(r, meta, embedder=embedder, search_config=search_config,
+    return guard(r, meta if meta is not None else [], embedder=embedder, search_config=search_config,
                  query_space=query_space_of(spec))
 
 
@@ -410,6 +422,8 @@ def resolve_recipe(ref: str, *, overrides: dict[str, Any], runtime: dict[str, An
         r = resolve(ref, overrides=overrides, runtime={**runtime, "run_mode": runner})
     except RecipeResolutionError as e:
         raise SystemExit(f"🔴 recipe 해석 실패 — {e}")
+    if r.population_policy == LEXICAL_POPULATION and runner not in ("query", "eval"):
+        raise SystemExit(f"lexical population is not supported by {runner}")
     if runner != "embed" and (r.pipeline.rewrite or r.pipeline.filter_mode != "off"
                               or r.pipeline.decompose or runner in ("answer", "guard")):
         if r.filter_config_digest is None:
