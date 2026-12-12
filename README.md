@@ -17,7 +17,7 @@ Start with the [offline retrieval example](examples/offline-lexical/README.md) t
 
 ## Capabilities and engineering results
 
-The regression suite runs on Python 3.12 and 3.13 with **1,062 passing tests** per environment (858 at the original baseline), seven historical-data skips and one expected failure. The [final main CI run](https://github.com/goneyak/pan-rag/actions/runs/48204297059) also checks an offline end-to-end retrieval example, repeatable evaluation outputs and artifact integrity.
+The [December 12 verified CI run](https://github.com/goneyak/pan-rag/actions/runs/48933301277) recorded **1,063 passing tests** on each of Python 3.12 and 3.13 (858 at the original baseline), seven historical-data skips and one expected failure. A separate core-only job verifies the offline walkthrough without optional parser or model dependencies. [Current CI runs](https://github.com/goneyak/pan-rag/actions).
 
 The regression suite exercises component contracts, end-to-end lexical retrieval and reproducible evaluation. See the [final engineering record](knowledge/p15-final-audit.md).
 
@@ -47,8 +47,9 @@ flowchart TD
     I --> G
     I --> H
     G --> J[Configured retrieval postprocessing]
-    H --> J
+    H --> R[Lexical retrieval postprocessing]
     J --> K[Retrieval evaluation]
+    R --> K
     J --> L[Context budget + egress gate]
     L --> M[Generator]
     M --> N[Delivered-evidence checks]
@@ -61,11 +62,11 @@ The [architecture](docs/architecture.md) and [operations guide](docs/operations.
 
 ## Quickstart
 
-Prerequisites: Python 3.12 or 3.13 (CI-tested) and uv. First-time dependency installation requires a package index unless all necessary artifacts are cached. From the repository root:
+Prerequisites: Python 3.12 or 3.13, uv (CI uses 0.8.22), and a POSIX shell (Linux CI; Bash on macOS or WSL). PAN-RAG is a repository-based CLI toolkit, not a published Python package. First-time dependency installation requires a package index unless all necessary artifacts are cached. From the repository root:
 
 ```bash
 uv sync --locked
-./run.sh toy
+.venv/bin/python runners/toy.py
 ```
 
 This smoke test runs parsing through chunking.
@@ -76,7 +77,7 @@ For the core regression suite (HTML/PDF extras included):
 
 ```bash
 uv sync --locked --extra html --extra pdf
-./run.sh test -q -ra
+.venv/bin/python -m pytest rag/tests -q -ra -o xfail_strict=true
 ```
 
 For an already prepared offline environment, execute the installed interpreter directly. The [CI workflow](.github/workflows/baseline.yml) is the authoritative network-isolated test procedure, including strict skip/xfail inventory and evidence publication.
