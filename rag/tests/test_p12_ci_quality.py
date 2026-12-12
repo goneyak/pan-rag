@@ -8,7 +8,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from rag.ci_guard import classify, violations
+from rag.ci_guard import SKIPS, XFAILS, classify, violations
 from rag.paths import PROJECT_ROOT
 
 
@@ -85,3 +85,13 @@ def test_synthetic_parsing_qa_cli(tmp_path, label, statuses, code, verdict):
     assert result["verdict"] == verdict
     assert result["structural"]["verdict"] == "PASS"
     assert result["cases_meet_status"]["ok"] == (code != 3)
+
+
+def test_ci_default_floor_rejects_loss_of_previously_verified_passing_count():
+    """The Dec 12 verified main baseline is 1,062 passes per environment."""
+    outcomes = {f"pass-{i}": "passed" for i in range(1062)}
+    outcomes.update({node: "skipped" for node in SKIPS})
+    outcomes.update({node: "xfailed" for node in XFAILS})
+    assert violations(list(outcomes), outcomes) == []
+    del outcomes["pass-1061"]
+    assert violations(list(outcomes), outcomes) == ["passing test floor violated"]
