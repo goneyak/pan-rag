@@ -15,9 +15,9 @@ PAN-RAG gives developers a modular workflow for building RAG pipelines, tracing 
 
 Start with the [offline retrieval example](examples/offline-lexical/README.md) to see the pipeline in action.
 
-## Verified engineering results
+## Capabilities and engineering results
 
-The completed code audit was verified on Python 3.12 and 3.13 with **1,062 passing tests** per environment (858 at the original baseline), seven historical-data skips and one expected failure. The [final main CI run](https://github.com/goneyak/pan-rag/actions/runs/48204297059) also checks an offline end-to-end retrieval example, repeatable evaluation outputs and artifact integrity.
+The regression suite runs on Python 3.12 and 3.13 with **1,062 passing tests** per environment (858 at the original baseline), seven historical-data skips and one expected failure. The [final main CI run](https://github.com/goneyak/pan-rag/actions/runs/48204297059) also checks an offline end-to-end retrieval example, repeatable evaluation outputs and artifact integrity.
 
 The regression suite exercises component contracts, end-to-end lexical retrieval and reproducible evaluation. See the [final engineering record](knowledge/p15-final-audit.md).
 
@@ -98,14 +98,13 @@ For an already prepared offline environment, execute the installed interpreter d
 
 ## Validation and limitations
 
-PAN-RAG is a local research toolkit. The verified path uses offline synthetic fixtures; historical corpus performance is documented separately. See the [support matrix](docs/operations.md#support-matrix) and [audit index](docs/audit.md) for detailed capabilities and exclusions.
+PAN-RAG is a local research and engineering toolkit. Its CI uses synthetic fixtures to verify contracts, retrieval execution and reproducibility; semantic performance on real corpora and live external services requires separate evaluation.
 
-- Markdown/HTML parsing and lexical evaluation are exercised offline. PDF profiling is not full PDF parsing; office-file recognition, live Databricks parsing and provider generation/judging are outside this verification.
-- Dense search uses NumPy exhaustive search; service-layer authentication, tenant isolation, ACLs and concurrency are outside the toolkit's scope.
-- Runner support varies by recipe: independent lexical mode supports query/evaluation only, multi-artifact fusion remains unwired, and context budgets are character-based.
-- Reproducibility checks use observed artifact digests and compatible evaluation contracts. Egress controls and checksums are application safeguards, not security certification or proof of semantic correctness.
+- Supported parsing, retrieval, generation and fusion combinations are listed in the [support matrix](docs/operations.md#support-matrix). Dense retrieval uses exhaustive NumPy search; context budgets use characters.
+- Local artifacts and external-call policies support controlled experiments, rather than multi-tenant serving, document ACL enforcement or security certification.
+- Sealed artifacts detect drift; paired evaluation requires matching observed inputs and scoring contracts. The [audit index](docs/audit.md) records test exclusions and known limitations.
 
-The seven historical-data skips and one expected failure are separate from the passing test count. Real corpora, credentials and generated outputs are excluded; no open-source license has been declared.
+Real corpus data, credentials and generated results are kept outside this example. No open-source license is declared.
 
 ## 한국어 안내
 
