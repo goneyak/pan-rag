@@ -25,7 +25,8 @@ SKIPS = frozenset({
     "rag/tests/test_resolved_recipe.py::test_adopted_recipe_equals_recorded_r4_run",
 })
 XFAILS = frozenset({"rag/tests/test_normalize.py::test_fusion_keeps_serial_continuous_across_artifacts"})
-MIN_PASSED = 997
+# Verified on both Python versions in main CI run 48932907530.
+MIN_PASSED = 1062
 
 
 def violations(collected, outcomes, *, allowed_skips=SKIPS, allowed_xfails=XFAILS,
